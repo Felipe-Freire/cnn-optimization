@@ -1,0 +1,107 @@
+# PES: Fundamentação e Métodos das Análises Estatísticas dos Anéis
+
+Extensão do projeto de otimização para a disciplina de Processamento Estatístico de Sinais. Código em `src/pes/`, notebook `notebooks/03_pes_statistical_analysis.ipynb` (gerado por `scripts/generate_pes_notebook.py`), testes em `tests/test_pes_*.py`. As saídas ficam em `results/<prefix>/PES_Ringer/iet5/ieta0/v{0,2}/`.
+
+**Desacoplamento.** Nenhum arquivo da otimização é alterado. A análise reutiliza `src.metrics` (fatiamento e normalização $L_1$), lê os resultados da otimização só por `src.pes.artifacts` e grava numa árvore própria.
+
+| Etapa | Conteúdo | Estado |
+| :--- | :--- | :--- |
+| 0 | Dados, divisão e contrato com a otimização | implementada |
+| 1 | Caracterização estatística e redução de dimensionalidade | implementada |
+| 3 | Detector de Neyman-Pearson / Fisher como referência ótima | Fase 2 |
+| 2 | Incerteza (CRLB, Método Delta, Beta) e McNemar da CNN1D | Fase 3 |
+
+---
+
+## 0. Dados e Protocolo
+
+* Região $(\text{iet}=5, \text{ieta}=0)$, primeiros $n_s = \min(N_e, N_j)$ eventos de cada classe: $2 n_s = 77.126$ eventos.
+* `v2` = primeiro $1/4$ dos anéis de cada camada (PS 2, EM1 16, EM2 2, EM3 2, HAD 1+1+1), **fatiado antes** da normalização $L_1$, de modo que os 25 anéis somam 1. A `v0` é normalizada sobre os 100 anéis.
+* Divisão estratificada 80/20 (`random_state=42`) sorteada sobre os índices dos eventos: a mesma para `v0` e `v2`, e idêntica ao `X_dev`/`X_holdout` do notebook 01 (teste `test_region_v2_float32_view_equals_notebook_01`). *Holdout*: 15.426 eventos, $N_1 = 7.713$ elétrons.
+* **A Etapa 1 usa só o desenvolvimento**, com os 5 *folds* do notebook 01; o *holdout* fica para as etapas 2 e 3.
+* As estatísticas usam a visão `float64` (normalização em dupla precisão); a CNN usa a `float32` do notebook 01.
+
+**Alocação avaliada.** A alocação comparada nas etapas 2 e 3 é lida de `kkt_allocation_results.json → cv_confirmation.w_bits`. Na execução atual da otimização é `w = [5, 3, 6]` bits (`conv1d_1`, `dense_1`, `output_dense`), ativações de 8 bits e entrada `ufixed<8,0>`. O "2-5-8 bits" do resumo da proposta vem da versão antiga (KKT por BOPs, na `main`) e deve ser atualizado.
+
+---
+
+## 1. Caracterização Estatística
+
+### 1.1 Momentos e massa em zero
+
+Para cada anel $i$ e classe: $\hat\mu_i$, $\hat\sigma_i^2$ ($n-1$), assimetria $\hat\gamma_1$ e curtose em excesso $\hat\gamma_2$ (estimadores corrigidos de viés), e as frações de $x_i = 0$ e $x_i < 0$.
+
+Observação sobre a normalização: `norm1` divide por $|\sum_j x_j|$ (e não por $\sum_j |x_j|$, como escrito na Seção 1 de `theory_and_formulation.md`). Com energias de células negativas (ruído), um anel pode ser negativo e um evento de soma negativa fica com $\sum_i x_i = -1$. `event_sum_census` conta esses casos.
+
+### 1.2 Modelo *hurdle* com Gama ou Beta
+
+A Gama tem suporte em $x > 0$, então cada anel é modelado como
+
+$$p(x) = \pi_0\,\delta(x) + (1 - \pi_0)\, f(x; \boldsymbol\theta), \qquad \hat\pi_0 = \tfrac{1}{n}\#\{x \le 0\},$$
+
+com $f$ ajustada aos valores positivos:
+
+* **Gama**, momentos: $\hat k = \hat\mu^2/\hat\sigma^2$, $\hat\theta = \hat\sigma^2/\hat\mu$; máxima verossimilhança com localização 0 (resolve $\ln k - \psi(k) = \ln\bar x - \overline{\ln x}$).
+* **Beta**, momentos: $c = \hat\mu(1-\hat\mu)/\hat\sigma^2 - 1$, $\hat a = \hat\mu c$, $\hat b = (1-\hat\mu)c$; máxima verossimilhança iniciada nos momentos.
+
+A Beta é a alternativa natural no simplex: se as energias brutas $E_i \sim \text{Gama}(k_i, \theta)$ fossem independentes e de mesma escala, $\mathbf{x} = \mathbf{E}/\sum_j E_j \sim \text{Dirichlet}(\mathbf{k})$ e cada marginal $x_i \sim \text{Beta}(k_i, \sum_{j\ne i} k_j)$.
+
+Qualidade do ajuste: distância KS $D$ e AIC $= 4 - 2\ln\hat L$. Com $\sim 3\times10^4$ eventos o *p*-valor do KS rejeita qualquer família, e com parâmetros estimados nos mesmos dados ele não é calibrado (Lilliefors), por isso não é usado como critério. O AIC só compara Gama e Beta quando ambas usam os mesmos eventos (nenhum $x \ge 1$).
+
+### 1.3 Correlação
+
+Correlação de Pearson por classe. Como $\sum_i x_i = 1$, a soma de cada linha da covariância é zero ($\sum_j C_{ij} = 0$), o que força correlações negativas entre os anéis que disputam a energia.
+
+---
+
+## 2. Covariância Singular e Regularização de Tikhonov
+
+Para eventos no simplex, $\mathbf{1}^\top(\mathbf{x} - \boldsymbol\mu) = 0$, então
+
+$$\mathbf{C}\,\mathbf{1} = \mathbb{E}\big[(\mathbf{x}-\boldsymbol\mu)(\mathbf{x}-\boldsymbol\mu)^\top\big]\mathbf{1} = \mathbf{0}, \qquad \operatorname{posto}(\mathbf{C}) = M - 1, \qquad \det(\mathbf{C}) = 0$$
+
+exatamente, para as covariâncias de cada classe e para a combinada $\mathbf{C} = \frac{(n_1-1)\mathbf{C}_1 + (n_0-1)\mathbf{C}_0}{n_1+n_0-2}$. A regularização é $\mathbf{C}_{\text{reg}} = \mathbf{C} + \varepsilon\mathbf{I}$, com $\varepsilon = \alpha\,\operatorname{tr}(\mathbf{C})/M$ (relativa ao autovalor médio, independente de escala).
+
+**Proposição.** Como $\mathbf{1}^\top\mathbf{s}_1 = \mathbf{1}^\top\mathbf{s}_0 = 1$, $\Delta\mathbf{s} = \mathbf{s}_1 - \mathbf{s}_0 \perp \mathbf{1}$. Com $\mathbf{C} = \sum_i \lambda_i \mathbf{u}_i\mathbf{u}_i^\top$ e $\mathbf{u}_M = \mathbf{1}/\sqrt{M}$, $\lambda_M = 0$:
+
+$$d^2(\varepsilon) = \Delta\mathbf{s}^\top \mathbf{C}_{\text{reg}}^{-1}\Delta\mathbf{s} = \sum_{i<M}\frac{(\mathbf{u}_i^\top\Delta\mathbf{s})^2}{\lambda_i+\varepsilon} \;\xrightarrow{\;\varepsilon\to0\;}\; \Delta\mathbf{s}^\top\mathbf{C}^{+}\Delta\mathbf{s},$$
+
+e $\mathbf{w} = \mathbf{C}_{\text{reg}}^{-1}\Delta\mathbf{s} \perp \mathbf{1}$ para todo $\varepsilon > 0$. Ou seja, $d^2$ é finito apesar de $\det(\mathbf{C}) = 0$, e a regularização não mexe no detector ao longo da direção nula; ela só encolhe as direções de autovalor pequeno ($d^2(\varepsilon)$ cresce monotonamente até o limite). No notebook, $\alpha$ é o maior valor com $d^2(\alpha) \ge (1-10^{-3})\,d^2_{\text{pinv}}$. Os testes verificam a convergência e a ortogonalidade em dados de Dirichlet.
+
+---
+
+## 3. Redução de Dimensionalidade: PCA × PCD
+
+**PCA.** Autovetores de $\mathbf{C}_{\text{total}}$ por variância decrescente. Não usa rótulos: direções de grande variância podem ser dominadas pela flutuação dos jatos e carregar pouca informação discriminante.
+
+**PCD linear (Foley-Sammon).** A componente $k$ maximiza o critério de Fisher
+
+$$J(\mathbf{w}) = \frac{(\mathbf{w}^\top\Delta\mathbf{s})^2}{\mathbf{w}^\top\mathbf{S}_w\mathbf{w}} \quad \text{s.a.} \quad \mathbf{D}^\top\mathbf{w} = \mathbf{0},\ \mathbf{D} = [\mathbf{w}_1,\dots,\mathbf{w}_{k-1}].$$
+
+Pelo Lagrangiano $(\mathbf{w}^\top\Delta\mathbf{s})^2 - \lambda(\mathbf{w}^\top\mathbf{S}_w\mathbf{w} - 1) - 2\boldsymbol\mu^\top\mathbf{D}^\top\mathbf{w}$, a estacionaridade dá $\mathbf{w} \propto \mathbf{S}_w^{-1}(\Delta\mathbf{s} - \mathbf{D}\boldsymbol\mu)$, e a restrição fixa $\boldsymbol\mu$:
+
+$$\mathbf{w}_k \propto \mathbf{S}_w^{-1}\Big[\Delta\mathbf{s} - \mathbf{D}\,(\mathbf{D}^\top\mathbf{S}_w^{-1}\mathbf{D})^{-1}\mathbf{D}^\top\mathbf{S}_w^{-1}\Delta\mathbf{s}\Big],$$
+
+com $\mathbf{w}_1 = \mathbf{S}_w^{-1}\Delta\mathbf{s}$ (direção de Fisher). Como cada passo maximiza sobre um subespaço contido no anterior, $J(\mathbf{w}_1) \ge J(\mathbf{w}_2) \ge \dots$. As direções ficam restritas à imagem de $\mathbf{S}_w$ (sem a direção $\mathbf{1}$), então há no máximo $M-1$ componentes.
+
+**PCD por deflação (logística).** Versão linear da PCD neural do Ringer: em cada passo, uma regressão logística (um neurônio sigmoide) é ajustada aos dados projetados no complemento ortogonal das componentes anteriores, e o vetor de pesos é a próxima componente.
+
+**Avaliação.** Para cada $k$, ajusta-se um discriminante de Fisher às $k$ componentes no treino do *fold* e mede-se, na validação do *fold*, o SP (limiar escolhido no treino), a AUC e a deflexão $d^2_{\text{val}} = (\bar T_1 - \bar T_0)^2/\hat\sigma_T^2$ (igual a $d^2$ para classes gaussianas de covariância comum). As projeções também são ajustadas só no treino do *fold*.
+
+**Representações de 25 dimensões.** Comparando v0 completo (100), v2 nativo, v0 fatiado como v2 sem renormalizar, PCA-25 e PCD-25 dos 100 anéis, mede-se quanto o fatiamento físico perde frente à melhor projeção linear de mesma dimensão, e quanto vem da renormalização sobre 25 anéis.
+
+**O que a renormalização descarta.** Seja $\mathbf{x}^{(0)}$ o evento normalizado sobre os 100 anéis e $S$ o conjunto dos 25 anéis da v2. Então
+
+$$\mathbf{x}^{(0)}_S = f\,\mathbf{x}^{(2)}, \qquad f = \sum_{i\in S} x^{(0)}_i \in (0, 1],$$
+
+isto é, os 25 anéis normalizados sobre os 100 são a v2 nativa multiplicada pela **fração da energia contida nos anéis mantidos** (a contenção do chuveiro nos anéis internos). A renormalização da v2 fixa $\sum_{i\in S} x^{(2)}_i = 1$ e apaga $f$. A experiência com $[\mathbf{x}^{(2)}, f]$ (26 entradas) testa diretamente se é $f$ que carrega a diferença.
+
+**Dois detectores lineares.** Fisher (momentos de 1ª e 2ª ordem, ótimo de NP sob gaussianidade com covariância comum) e regressão logística (máxima verossimilhança dos rótulos, sem essa hipótese), ambos com um MAC por entrada. Sob o modelo gaussiano os dois estimam a mesma direção (teste `test_logistic_matches_fisher_on_gaussian_equal_covariance`); nos anéis, a distância entre eles mede o custo da hipótese gaussiana.
+
+---
+
+## Referências
+
+* D. H. Foley, J. W. Sammon, "An optimal set of discriminant vectors", *IEEE Trans. Computers*, C-24(3), 1975.
+* S. M. Kay, *Fundamentals of Statistical Signal Processing*, Vols. I (estimação, CRLB) e II (detecção, Neyman-Pearson).
+* Componentes principais de discriminação e o Neural Ringer: trabalhos do grupo Ringer (UFRJ/COPPE) sobre extração de características por PCD neural.
