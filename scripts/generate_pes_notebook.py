@@ -1,9 +1,9 @@
 """Generates notebooks/03_pes_statistical_analysis.ipynb (PES analyses of the Ringer rings).
 
-Implemented: stage 1 (statistical characterization and dimensionality reduction) and stage 3 (the
-Neyman-Pearson / Fisher detector as the analytical reference, evaluated on the holdout). Stage 2
-(uncertainty of the CNN1D metrics and McNemar tests) will be appended by the next phase; it comes
-after stage 3 in the notebook because it uses the stage 3 references.
+Stage 1 (statistical characterization and dimensionality reduction), stage 3 (the Neyman-Pearson /
+Fisher detector as the analytical reference, evaluated on the holdout) and stage 2 (generalization of
+the quantized CNN1D: uncertainty of P_D, P_FA and SP, and McNemar / equivalence tests), followed by a
+final summary. Stage 2 comes after stage 3 in the notebook because it uses the stage 3 references.
 """
 
 import os
@@ -14,11 +14,11 @@ nb = nbf.v4.new_notebook()
 cells = []
 
 cells.append(nbf.v4.new_markdown_cell(r"""# Processamento Estatístico de Sinais nos Anéis do Ringer
-## Etapa 1: Caracterização e Redução de Dimensionalidade · Etapa 3: Detector de Neyman-Pearson (`iet=5`, `ieta=0`)
+## Caracterização e Redução de Dimensionalidade · Detector de Neyman-Pearson · Generalização da CNN1D Quantizada (`iet=5`, `ieta=0`)
 
 Extensão do projeto de otimização (notebook 01): mesma região, mesmos eventos balanceados, mesma normalização $L_1$ e mesma divisão desenvolvimento/*holdout*, lidas de `src.pes.data`. Os resultados da otimização são apenas **lidos** (`src.pes.artifacts`), e as saídas desta análise ficam em `results/<prefix>/PES_Ringer/iet5/ieta0/v{0,2}/`, separadas das do notebook 01.
 
-**Toda a Etapa 1 usa só o conjunto de desenvolvimento** (80 %), com os mesmos 5 *folds* estratificados do notebook 01. O *holdout* só é usado na Etapa 3, com o protocolo do notebook 01 (ajuste no treino de cada *fold*, limiar na validação do *fold*, avaliação no *holdout*). A Etapa 2 (incerteza e McNemar da CNN1D) virá depois da 3, porque usa os detectores de referência dela.
+**Toda a Etapa 1 usa só o conjunto de desenvolvimento** (80 %), com os mesmos 5 *folds* estratificados do notebook 01. O *holdout* só é usado na Etapa 3, com o protocolo do notebook 01 (ajuste no treino de cada *fold*, limiar na validação do *fold*, avaliação no *holdout*). A Etapa 2 (incerteza e McNemar da CNN1D) vem depois da 3 no notebook, porque usa os detectores de referência dela.
 
 | Seção | Pergunta |
 | :--- | :--- |
@@ -34,6 +34,11 @@ Extensão do projeto de otimização (notebook 01): mesma região, mesmos evento
 | 3.2 | A ROC teórica $P_D = Q(Q^{-1}(P_{FA}) - d)$ descreve o detector de Fisher? |
 | 3.3 | A estatística $T(\mathbf{x})$ é gaussiana com variância comum? Onde a hipótese falha? |
 | 3.4 | Qual o $P_{FA}$ de cada detector nos *working points* Tight, Medium e Loose? |
+| 2.0 | As previsões por evento da CNN1D reproduzem o notebook 01? |
+| 2.1 | Qual a incerteza de $P_D$, $P_{FA}$ e SP no *holdout* (CRLB, Método Delta, Beta, *bootstrap*)? |
+| 2.2 | Nos *working points*, quanto vale o $P_{FA}$ da CNN1D e qual sua distribuição a posteriori? |
+| 2.3 | A quantização KKT preserva as decisões do FP32 (McNemar e equivalência)? E o detector linear? |
+| Final | Tabela consolidada, ROC final e conclusões |
 """))
 
 cells.append(nbf.v4.new_code_cell(r"""import json
@@ -57,9 +62,12 @@ from src.pes import descriptive as desc
 from src.pes import detection as det
 from src.pes import plots
 from src.pes import benchmark as bm
+from src.pes import hypothesis as hyp
 from src.pes import reduction as red
+from src.pes import uncertainty as unc
+from src.pes.predictions import EPOCHS_CV, load_or_reproduce, prediction_config, reproduction_check
 from src.pes.artifacts import load_optimization_artifacts, pes_export_dirs
-from src.pes.sp import WORKING_POINTS
+from src.pes.sp import WORKING_POINTS, sp_index
 from src.pes.data import DEFAULT_DATASET_PREFIX, dev_folds, layer_boundaries, load_region, ring_layers, version_indices_in_v0
 
 # ==============================================================================
@@ -532,6 +540,245 @@ with open(out[2].metadata("pes_stage3_summary.json"), "w", encoding="utf-8") as 
     json.dump(stage3, f, indent=2, default=float)
 print(json.dumps({k: stage3[k] for k in ["d_model", "best_linear_per_input", "nonlinear_gain_sp_pp",
                                        "quantization_retention_sp_pp", "fisher_sigma0_over_sigma1"]}, indent=2, default=float))
+"""))
+
+# ------------------------------------------------------------------------------ Stage 2
+cells.append(nbf.v4.new_markdown_cell(r"""# Etapa 2: Generalização da CNN1D Quantizada e Quantificação de Incerteza
+
+## 2.0 Previsões por Evento da CNN1D
+
+O notebook 01 exporta as métricas por *fold*, mas não as saídas de cada modelo para cada evento (os modelos FP32 e 8 bits dos *folds* não são salvos). `src.pes.predictions` refaz a validação cruzada pareada com as mesmas funções (`src.training`), dados `float32`, *folds*, sementes ($42 + k$), número de épocas e configuração de QAT, para FP32, 8 bits uniforme e a alocação KKT confirmada, e guarda as saídas de validação e *holdout* em `evaluation/cnn_predictions.npz` (o notebook só retreina quando os dados ou a alocação mudam).
+
+Cada treino ressemeia Python/NumPy/TensorFlow com determinismo de operações, então na mesma máquina o resultado é reprodutível. Entre máquinas diferentes, os *kernels* oneDNN da CPU arredondam de forma diferente: os FP32 reproduzem o notebook 01 a $\sim 10^{-6}$, e os modelos quantizados, onde um peso perto de uma fronteira de quantização pode mudar de nível, ficam a até $\sim 0{,}1$ p.p. A tabela abaixo mostra a diferença; **todos os números da CNN1D desta etapa vêm das previsões reproduzidas**, de forma autoconsistente.
+"""))
+
+cells.append(nbf.v4.new_code_cell(r"""d32 = region.split(2, dtype=np.float32)          # entradas exatas do notebook 01
+pred_cfg = prediction_config(d32["X_dev"], d32["X_holdout"], opt.w_bits, opt.a_bits, opt.input_bits,
+                             opt.qat["learning_rate"], opt.qat.get("max_loss_ratio"), EPOCHS_CV, SEED, len(folds))
+pred, from_cache = load_or_reproduce(
+    out[2].evaluation("cnn_predictions.npz"), pred_cfg,
+    dict(X_dev=d32["X_dev"], y_dev=d32["y_dev"], X_holdout=d32["X_holdout"], folds=folds, w_bits=opt.w_bits,
+         a_bits=opt.a_bits, input_bits=opt.input_bits, qat_learning_rate=opt.qat["learning_rate"],
+         max_loss_ratio=opt.qat.get("max_loss_ratio"), epochs=EPOCHS_CV, seed=SEED))
+print("Previsões da CNN1D:", "cache" if from_cache else "retreinadas")
+repro = reproduction_check(pred, y_dev, y_ho, folds, opt.paired_cv)
+repro.to_csv(out[2].evaluation("cnn_reproduction_check.csv"), index=False)
+display(repro.assign(**{c: repro[c] * 100 for c in repro.columns if c.startswith(("sp_", "abs_"))}).round(4))
+print(f"Maior diferença para o notebook 01: validação {repro['abs_diff_val'].max() * 100:.3f} p.p. | "
+      f"holdout {repro['abs_diff_holdout'].max() * 100:.3f} p.p.")
+
+CNN_NAMES = {"fp32": "CNN1D FP32", "u8": "CNN1D 8 bits", "kkt": kkt_label}
+LINEAR_REFS = ["Logística | v2 nativa", "Fisher | v2 nativa", "Logística | v2 normalizada sobre 100 anéis"]
+SCORES = {name: {"val": pred.val_scores[key], "holdout": pred.holdout_scores[key], "n_macs": opt.cnn_macs, "family": "CNN1D"}
+          for key, name in CNN_NAMES.items()}
+for name in LINEAR_REFS:
+    Xd_ref = detectors3[name][0]
+    SCORES[name] = {"val": [m.scores(Xd_ref[va]) for m, (_, va) in zip(ev.models[name], folds)],
+                    "holdout": ev.holdout_scores[name], "n_macs": ev.models[name][0].n_macs, "family": "Linear"}
+THRESHOLDS = {name: bm.operating_thresholds(y_dev, folds, sc["val"], WORKING_POINTS) for name, sc in SCORES.items()}
+OPS = ["Joelho"] + list(WORKING_POINTS)
+"""))
+
+cells.append(nbf.v4.new_markdown_cell(r"""## 2.1 Incerteza de $P_D$, $P_{FA}$ e SP no *Holdout*
+
+Com o limiar fixado na validação, os eventos aceitos são binomiais: $k_1 \sim \mathcal{B}(N_1, P_D)$ e $k_0 \sim \mathcal{B}(N_0, P_{FA})$, independentes. Para $\hat P = k/N$:
+
+* **CRLB**: $I(P) = N / (P(1-P))$ e $\operatorname{Var}\{\hat P\} = P(1-P)/N = 1/I(P)$; o estimador de máxima verossimilhança atinge o limitante.
+* **Método Delta**: $\operatorname{Var}\{\widehat{SP}\} \approx (\partial SP/\partial P_D)^2\operatorname{Var}\{\hat P_D\} + (\partial SP/\partial P_{FA})^2\operatorname{Var}\{\hat P_{FA}\}$, com $\partial \ln SP/\partial u = \frac{1}{4u} + \frac{1}{2(u+v)}$, $u = P_D$, $v = 1 - P_{FA}$.
+* **Bayes**: priori de Jeffreys $\text{Beta}(\tfrac12, \tfrac12)$, posteriori $\text{Beta}(k + \tfrac12, N - k + \tfrac12)$; o SP a posteriori sai por Monte Carlo.
+* ***Bootstrap*** estratificado com limiar fixo, para checar a linearização do Delta.
+
+Os 5 modelos de *fold* são avaliados nos **mesmos** eventos do *holdout*: a dispersão entre eles mede a variabilidade do modelo (treino e limiar), e o termo binomial mede a amostragem do *holdout*, comum a todos. A média dos *folds* tem erro padrão $\sqrt{\sigma_{\text{amostragem}}^2 + \sigma_{\text{folds}}^2/K}$.
+"""))
+
+cells.append(nbf.v4.new_code_cell(r"""N1, N0 = int(np.sum(y_ho == 1)), int(np.sum(y_ho == 0))
+crlb = pd.DataFrame([{"working point": wp, "P_D": t, "N1": N1, "sigma_PD (CRLB) [p.p.]": float(unc.binomial_std(t, N1)) * 100}
+                     for wp, t in WORKING_POINTS.items()])
+print("Desvio-padrão de P_D estimado no holdout (CRLB), N1 =", N1)
+display(crlb.round(4))
+
+unc_rows = []
+for name, sc in SCORES.items():
+    for k, s_ho in enumerate(sc["holdout"], start=1):
+        for op in OPS:
+            unc_rows.append({"model": name, "family": sc["family"], "fold": k, "operating_point": op,
+                             **unc.metric_uncertainty(y_ho, s_ho, THRESHOLDS[name][k - 1][op], seed=k)})
+unc_df = pd.DataFrame(unc_rows)
+unc_df.to_csv(out[2].evaluation("holdout_uncertainty_per_fold.csv"), index=False)
+
+knee = unc_df[unc_df["operating_point"] == "Joelho"]
+comp_rows = []
+for name, g in knee.groupby("model", sort=False):
+    comp = unc.fold_variance_components(g["sp"], g["sp_std_delta"])
+    comp_rows.append({"model": name, "family": SCORES[name]["family"], "n_macs": SCORES[name]["n_macs"], **comp,
+                      "sp_std_bayes": g["sp_std_bayes"].mean(), "sp_std_boot": g["sp_std_boot"].mean(),
+                      "pd_mean": g["pd"].mean(), "fa_mean": g["fa"].mean()})
+sp_unc = pd.DataFrame(comp_rows)
+sp_unc.to_csv(out[2].evaluation("holdout_sp_uncertainty_summary.csv"), index=False)
+pp = ["sp_mean", "sigma_folds", "sigma_sampling", "se_mean", "sp_std_bayes", "sp_std_boot", "pd_mean", "fa_mean"]
+print("SP no joelho (limiar da validação), média dos 5 folds e componentes de incerteza [p.p.]:")
+display(sp_unc.assign(**{c: sp_unc[c] * 100 for c in pp}).round(3))
+plots.plot_sp_uncertainty(sp_unc, knee, "SP no holdout: amostragem do holdout × variação entre folds",
+                          save_path=out[2].plot("holdout_sp_uncertainty.png"), show=True)
+"""))
+
+cells.append(nbf.v4.new_markdown_cell(r"""## 2.2 *Working Points* da CNN1D e Posteriori de $P_{FA}$ nas Caudas da ROC
+
+Nos *working points*, o número de jatos aceitos é pequeno (dezenas a centenas em $N_0 = 7.713$), região em que a aproximação normal do Delta é menos confiável. A posteriori de Jeffreys dá intervalos dentro de $[0, 1]$ com cobertura próxima da nominal mesmo com poucas contagens (teste `test_jeffreys_interval_edges_and_tail_coverage`).
+"""))
+
+cells.append(nbf.v4.new_code_cell(r"""wp_df = unc_df[unc_df["operating_point"].isin(list(WORKING_POINTS))]
+wp_all = (wp_df.groupby(["model", "operating_point"], sort=False)
+          .agg(pd_holdout=("pd", "mean"), fa_holdout=("fa", "mean"), fa_std_folds=("fa", "std"),
+               fa_ci_low=("fa_ci_low", "mean"), fa_ci_high=("fa_ci_high", "mean"), k0=("k0", "mean")).reset_index())
+wp_all.to_csv(out[2].evaluation("working_points_all_models.csv"), index=False)
+print("P_FA no holdout [%] por working point (média dos 5 folds; limiar da validação):")
+display((wp_all.pivot(index="model", columns="operating_point", values="fa_holdout")[list(WORKING_POINTS)] * 100).round(2))
+print("P_D no holdout [%]:")
+display((wp_all.pivot(index="model", columns="operating_point", values="pd_holdout")[list(WORKING_POINTS)] * 100).round(2))
+
+wp_fold1 = wp_df[wp_df["fold"] == 1]
+show_models = ["CNN1D FP32", kkt_label, "Logística | v2 nativa"]
+post = {wp: {m: (int(r.k0), int(r.n0)) for m in show_models
+             for r in wp_fold1[(wp_fold1["model"] == m) & (wp_fold1["operating_point"] == wp)].itertuples()}
+        for wp in WORKING_POINTS}
+plots.plot_fa_posteriors({f"{wp} ($P_D$ = {t * 100:g} %)": post[wp] for wp, t in WORKING_POINTS.items()},
+                         "Posteriori de Jeffreys de $P_{FA}$ no holdout (fold 1)",
+                         save_path=out[2].plot("fa_posteriors_working_points.png"), show=True)
+"""))
+
+cells.append(nbf.v4.new_markdown_cell(r"""## 2.3 McNemar e Equivalência: a Quantização Preserva as Decisões?
+
+Para cada *fold* e ponto de operação (joelho e *working points*), cada modelo decide no **seu** limiar de validação, e as decisões de A e B sobre os mesmos eventos do *holdout* formam uma tabela $2\times2$ por classe. O McNemar exato usa só os discordantes: $b$ (aceito só por A) e $c$ (aceito só por B), com $b \sim \mathcal{B}(b + c, \tfrac12)$ sob $H_0$. A correção de Holm cobre a família de testes de cada comparação (5 *folds* × 4 pontos × 2 classes).
+
+Os 5 *folds* usam os mesmos eventos do *holdout*, então seus testes não são independentes e não podem ser combinados diretamente. Os **eventos** são independentes: com $d_i = \frac{1}{K}\sum_k (A_{ik} - B_{ik})$, a diferença de decisão média do evento $i$ nos $K$ modelos, o **teste agregado** usa $\bar d \pm z\,\hat\sigma_d/\sqrt{n}$, que média o ruído de treino e tem mais poder que qualquer *fold* isolado.
+
+Não rejeitar $H_0$ não prova equivalência. Por isso testamos também a **equivalência (TOST, 5 %)**: o IC de 90 % de Agresti-Min da diferença pareada deve caber em $\pm\delta$, onde a margem vem da tolerância da otimização ($\varepsilon_{SP} = 0{,}1$ p.p.) pelo gradiente do SP: $\delta_{FA} = \varepsilon_{SP}/|\partial SP/\partial P_{FA}|$ e $\delta_{PD} = \varepsilon_{SP}/(\partial SP/\partial P_D)$, no ponto de operação do modelo B.
+
+Comparações: **KKT × FP32** (proposta), **KKT × 8 bits** (critério da otimização) e **logística (25 MACs) × CNN1D FP32** (resultado da Etapa 3).
+"""))
+
+cells.append(nbf.v4.new_code_cell(r"""COMPARISONS = [(kkt_label, "CNN1D FP32"), (kkt_label, "CNN1D 8 bits"), ("Logística | v2 nativa", "CNN1D FP32")]
+eps_sp = float(opt.sp_tolerance or 1e-3)
+test_rows = []
+for a_name, b_name in COMPARISONS:
+    comp_label = f"{a_name} × {b_name}"
+    rows = []
+    for k in range(1, len(folds) + 1):
+        s_a, s_b = SCORES[a_name]["holdout"][k - 1], SCORES[b_name]["holdout"][k - 1]
+        for op in OPS:
+            t_a, t_b = THRESHOLDS[a_name][k - 1][op], THRESHOLDS[b_name][k - 1][op]
+            _, pd_b, fa_b = bm.sp_at_threshold(y_ho, s_b, t_b)
+            res = hyp.compare_decisions(y_ho, s_a, t_a, s_b, t_b, hyp.equivalence_margins(pd_b, fa_b, eps_sp))
+            res.insert(0, "operating_point", op)
+            res.insert(0, "fold", k)
+            res.insert(0, "comparison", comp_label)
+            rows.append(res)
+    comp_df = pd.concat(rows, ignore_index=True)
+    comp_df["p_holm"] = hyp.holm(comp_df["p_exact"])
+    test_rows.append(comp_df)
+tests = pd.concat(test_rows, ignore_index=True)
+tests.to_csv(out[2].evaluation("mcnemar_equivalence_tests.csv"), index=False)
+
+verdict = (tests.groupby(["comparison", "operating_point", "class"], sort=False)
+           .agg(diff_mean_pp=("diff", lambda v: v.mean() * 100), margin_pp=("margin", lambda v: v.mean() * 100),
+                rejeita_H0=("p_holm", lambda v: int((v < 0.05).sum())), equivalente=("equivalent", "sum"),
+                discordantes=("n_discordant", "mean")).reset_index())
+# Teste agregado nos 5 folds: diferença de decisão média por evento (os eventos são independentes; os folds não)
+agg_rows = []
+for a_name, b_name in COMPARISONS:
+    for op in OPS:
+        for label, cls in hyp.CLASS_KEYS.items():
+            m = y_ho == label
+            acc_a = [SCORES[a_name]["holdout"][k][m] >= THRESHOLDS[a_name][k][op] for k in range(len(folds))]
+            acc_b = [SCORES[b_name]["holdout"][k][m] >= THRESHOLDS[b_name][k][op] for k in range(len(folds))]
+            margin = float(tests[(tests["comparison"] == f"{a_name} × {b_name}") & (tests["operating_point"] == op)
+                                 & (tests["class"] == cls)]["margin"].mean())
+            res = hyp.fold_averaged_difference(acc_a, acc_b, margin)
+            agg_rows.append({"comparison": f"{a_name} × {b_name}", "operating_point": op, "class": cls,
+                             "agg_diff_pp": res["diff"] * 100, "agg_ci_low_pp": res["ci_low"] * 100,
+                             "agg_ci_high_pp": res["ci_high"] * 100, "agg_p": res["p_value"],
+                             "agg_equivalente": res["equivalent"]})
+agg = pd.DataFrame(agg_rows)
+for comp_label in agg["comparison"].unique():
+    sel = agg["comparison"] == comp_label
+    agg.loc[sel, "agg_p_holm"] = hyp.holm(agg.loc[sel, "agg_p"])
+verdict = verdict.merge(agg, on=["comparison", "operating_point", "class"])
+verdict.to_csv(out[2].evaluation("mcnemar_equivalence_summary.csv"), index=False)
+print("Por comparação, ponto e classe: Δ médio (A − B) [p.p.], margem [p.p.], nº de folds (de 5) em que o McNemar "
+      "rejeita H0 após Holm e em que a equivalência (TOST) é aceita; e o teste agregado nos 5 folds (Δ, IC 95 %, p após Holm, TOST):")
+show = ["comparison", "operating_point", "class", "diff_mean_pp", "margin_pp", "rejeita_H0", "equivalente",
+        "agg_diff_pp", "agg_ci_low_pp", "agg_ci_high_pp", "agg_p_holm", "agg_equivalente"]
+with pd.option_context("display.max_columns", 20, "display.width", 250):
+    display(verdict[show].round(4))
+
+jets = tests[tests["class"] == "jet"]
+plots.plot_paired_differences(jets, "Diferença pareada de $P_{FA}$ no holdout (A − B) por ponto de operação e fold",
+                              save_path=out[2].plot("paired_fa_differences.png"), show=True)
+"""))
+
+# ------------------------------------------------------------------------------ Final summary
+cells.append(nbf.v4.new_markdown_cell(r"""# Síntese Final
+
+Tabela consolidada no *holdout* (SP no joelho com limiar da validação; média dos 5 *folds* ± erro padrão total; $P_{FA}$ no *working point* Medium com o intervalo de Jeffreys médio), custo em MACs e, para a CNN1D, LUTs na VU13P do notebook 01 (8 bits: modelo de custo calibrado; KKT: modelo exportado com pesos treinados).
+"""))
+
+cells.append(nbf.v4.new_code_cell(r"""medium = wp_all[wp_all["operating_point"] == "Medium"].set_index("model")
+knee_eq = knee.groupby("model", sort=False).apply(lambda g: float(np.mean(det.equivalent_d(g["pd"], g["fa"]))))
+lut_of = {"CNN1D 8 bits": opt.lut.get("u8"), kkt_label: opt.lut.get("kkt")}
+mc_fp32 = verdict[(verdict["comparison"].str.endswith("× CNN1D FP32")) & (verdict["operating_point"] == "Medium") & (verdict["class"] == "jet")]
+final_rows = []
+for r in sp_unc.itertuples():
+    row = {"modelo": r.model, "família": r.family, "MACs": r.n_macs, "LUTs (VU13P)": lut_of.get(r.model),
+           "SP holdout [%]": r.sp_mean * 100, "± EP total [p.p.]": r.se_mean * 100,
+           "σ amostragem [p.p.]": r.sigma_sampling * 100, "σ folds [p.p.]": r.sigma_folds * 100,
+           "P_FA Medium [%]": medium.loc[r.model, "fa_holdout"] * 100,
+           "IC Jeffreys P_FA Medium [%]": f"[{medium.loc[r.model, 'fa_ci_low'] * 100:.2f}, {medium.loc[r.model, 'fa_ci_high'] * 100:.2f}]",
+           "d_eq joelho": knee_eq[r.model]}
+    m = mc_fp32[mc_fp32["comparison"].str.startswith(r.model + " ×")]
+    if len(m):
+        m = m.iloc[0]
+        row["Δ P_FA vs FP32, Medium (agregado) [p.p.]"] = f"{m['agg_diff_pp']:+.2f} [{m['agg_ci_low_pp']:+.2f}, {m['agg_ci_high_pp']:+.2f}]"
+        row["p Holm (agregado)"] = m["agg_p_holm"]
+        row["equivalente (±δ)"] = "sim" if m["agg_equivalente"] else "não"
+    final_rows.append(row)
+final = pd.DataFrame(final_rows).sort_values("SP holdout [%]", ascending=False).fillna("—")
+final.to_csv(out[2].metadata("pes_final_summary.csv"), index=False)
+display(final.round(3))
+
+FINAL_MODELS = ["CNN1D FP32", kkt_label, "Logística | v2 nativa", "Fisher | v2 nativa"]
+FINAL_GRID = np.logspace(np.log10(0.005), np.log10(0.3), 150)
+final_roc = {m: (np.mean([bm.roc_at_pfa(y_ho, s, FINAL_GRID) for s in SCORES[m]["holdout"]], axis=0),
+                 np.std([bm.roc_at_pfa(y_ho, s, FINAL_GRID) for s in SCORES[m]["holdout"]], axis=0, ddof=1)) for m in FINAL_MODELS}
+plots.plot_roc_theory({"Entrada v2 nativa (25 anéis)": final_roc}, FINAL_GRID, {}, None,
+                      "ROC no holdout: CNN1D (FP32 e KKT) × detectores lineares de 25 MACs (média de 5 folds)",
+                      pd_floor=0.9, save_path=out[2].plot("final_roc_cnn_vs_linear.png"), show=True)
+final_deq = {m: det.equivalent_d_curve(final_roc[m][0], FINAL_GRID, N1, N0) for m in FINAL_MODELS}
+plots.plot_equivalent_d_curves({"Entrada v2 nativa (25 anéis)": final_deq}, FINAL_GRID, {}, None, None,
+                               "$d$ equivalente ao longo da ROC no holdout",
+                               save_path=out[2].plot("final_equivalent_d_cnn_vs_linear.png"), show=True)
+
+def sp_mean(name):
+    return float(sp_unc.set_index("model").loc[name, "sp_mean"])
+
+kkt_fp32 = verdict[(verdict["comparison"] == f"{kkt_label} × CNN1D FP32")]
+summary_final = {
+    "allocation": opt.allocation_label,
+    "cnn_reproduction_max_abs_diff_pp": {"val": float(repro["abs_diff_val"].max() * 100), "holdout": float(repro["abs_diff_holdout"].max() * 100)},
+    "crlb_sigma_pd_pp": {wp: float(unc.binomial_std(t, N1) * 100) for wp, t in WORKING_POINTS.items()},
+    "sp_holdout_pct": {r.model: {"mean": r.sp_mean * 100, "se_total_pp": r.se_mean * 100,
+                                 "sigma_sampling_pp": r.sigma_sampling * 100, "sigma_folds_pp": r.sigma_folds * 100}
+                       for r in sp_unc.itertuples()},
+    "kkt_minus_fp32_sp_pp": (sp_mean(kkt_label) - sp_mean("CNN1D FP32")) * 100,
+    "logistic_v2_minus_cnn_fp32_sp_pp": (sp_mean("Logística | v2 nativa") - sp_mean("CNN1D FP32")) * 100,
+    "kkt_vs_fp32_tests": kkt_fp32.to_dict(orient="records"),
+    "fa_working_points_pct": (wp_all.pivot(index="model", columns="operating_point", values="fa_holdout")[list(WORKING_POINTS)] * 100).round(4).to_dict(),
+}
+with open(out[2].metadata("pes_final_summary.json"), "w", encoding="utf-8") as f:
+    json.dump(summary_final, f, indent=2, default=float, ensure_ascii=False)
+print(json.dumps({k: summary_final[k] for k in ["allocation", "cnn_reproduction_max_abs_diff_pp", "crlb_sigma_pd_pp",
+                                              "kkt_minus_fp32_sp_pp", "logistic_v2_minus_cnn_fp32_sp_pp"]},
+                 indent=2, default=float, ensure_ascii=False))
 """))
 
 nb["cells"] = cells

@@ -62,3 +62,18 @@ def test_covariance_and_reduction_figures(tmp_path):
                                 "scores", save_path=str(tmp_path / "scores.png"))
     for name in ["cond", "curves", "reps", "scores"]:
         assert (tmp_path / f"{name}.png").stat().st_size > 10_000
+
+
+def test_stage2_figures(tmp_path):
+    summary = pd.DataFrame({"model": ["A", "B"], "family": ["Linear", "CNN1D"], "sp_mean": [0.98, 0.977],
+                            "sigma_sampling": [0.0011, 0.0012], "se_mean": [0.0012, 0.0013]})
+    per_fold = pd.DataFrame({"model": ["A"] * 3 + ["B"] * 3, "sp": [0.979, 0.98, 0.981, 0.976, 0.977, 0.978]})
+    plots.plot_sp_uncertainty(summary, per_fold, "unc", save_path=str(tmp_path / "unc.png"))
+    plots.plot_fa_posteriors({"Tight": {"A": (150, 7713), "B": (170, 7713)}, "Loose": {"A": (200, 7713), "B": (270, 7713)}},
+                             "post", save_path=str(tmp_path / "post.png"))
+    rows = [{"comparison": c, "operating_point": op, "fold": k, "diff": 0.001 * k, "diff_ci_low": 0.001 * k - 0.002,
+             "diff_ci_high": 0.001 * k + 0.002, "margin": 0.002, "p_holm": 0.01 if k == 2 else 0.5}
+            for c in ["A × B", "C × B"] for op in ["Joelho", "Tight"] for k in (1, 2)]
+    plots.plot_paired_differences(pd.DataFrame(rows), "forest", save_path=str(tmp_path / "forest.png"))
+    for name in ["unc", "post", "forest"]:
+        assert (tmp_path / f"{name}.png").stat().st_size > 10_000

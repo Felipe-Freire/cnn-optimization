@@ -17,7 +17,9 @@ from src.visualization import set_academic_style
 
 CLASS_COLORS = {"electron": "#257de0", "jet": "#f47230"}
 CLASS_LABELS = {"electron": "Elétron (sinal)", "jet": "Jato (fundo)"}
-SERIES_COLORS = ["#257de0", "#f47230", "#00b894"]
+SERIES_COLORS = ["#257de0", "#f47230", "#00b894"]  # validated for every pair (scatter, dots)
+LINE_COLORS = SERIES_COLORS + ["#f2a600"]  # 4th slot: validated for adjacent series (lines)
+FAMILY_COLORS = {"Linear": SERIES_COLORS[0], "Quadrático": SERIES_COLORS[1], "CNN1D": SERIES_COLORS[2]}
 INK = "#191919"
 INK_SECONDARY = "#666666"
 GRID = "#e3e3e3"
@@ -337,7 +339,7 @@ def plot_roc_theory(panels: Dict[str, Dict[str, Tuple[np.ndarray, np.ndarray]]],
     fig, axes = plt.subplots(1, len(panels), figsize=(6.6 * len(panels), 4.8), sharey=True, squeeze=False)
     markers = ["X", "P", "D"]
     for ax, (panel, curves) in zip(axes[0], panels.items()):
-        for color, (name, (m, s)) in zip(SERIES_COLORS, curves.items()):
+        for color, (name, (m, s)) in zip(LINE_COLORS, curves.items()):
             ax.plot(pfa_grid * 100, m * 100, color=color, linewidth=2, label=name)
             ax.fill_between(pfa_grid * 100, (m - s) * 100, (m + s) * 100, color=color, alpha=0.15, linewidth=0)
         if panel in theory_d:
@@ -371,7 +373,7 @@ def plot_equivalent_d_curves(panels: Dict[str, Dict[str, np.ndarray]], pfa_grid:
     fig, axes = plt.subplots(1, len(panels), figsize=(6.6 * len(panels), 4.6), sharey=True, squeeze=False)
     markers = ["X", "P", "D"]
     for ax, (panel, curves) in zip(axes[0], panels.items()):
-        for color, (name, deq) in zip(SERIES_COLORS, curves.items()):
+        for color, (name, deq) in zip(LINE_COLORS, curves.items()):
             ax.plot(pfa_grid * 100, deq, color=color, linewidth=2, label=name)
         if panel in theory_d:
             ax.axhline(theory_d[panel], color=INK, linestyle="--", linewidth=1.3, label=f"$d$ do modelo = {theory_d[panel]:.2f}")
@@ -432,7 +434,7 @@ def plot_detector_comparison(summary: pd.DataFrame, title: str, metric: str = "s
     set_academic_style()
     d = summary.sort_values(f"{metric}_mean").reset_index(drop=True)
     families = list(dict.fromkeys(summary["family"]))
-    colors = dict(zip(families, SERIES_COLORS))
+    colors = {f: FAMILY_COLORS.get(f, c) for f, c in zip(families, SERIES_COLORS)}
     fig, ax = plt.subplots(figsize=(10, 0.55 * len(d) + 1.8))
     m, s = d[f"{metric}_mean"] * 100, d[f"{metric}_std"].fillna(0) * 100
     for fam in families:
@@ -452,4 +454,111 @@ def plot_detector_comparison(summary: pd.DataFrame, title: str, metric: str = "s
     ax.grid(False, axis="y")
     ax.legend(loc="lower right", frameon=False)
     fig.suptitle(title, fontweight="bold")
+    return _finish(fig, save_path, show)
+
+
+# ----------------------------------------------------------------------------- stage 2: uncertainty and tests
+def plot_sp_uncertainty(summary: pd.DataFrame, per_fold: pd.DataFrame, title: str, level_z: float = 1.96,
+                        save_path: Optional[str] = None, show: bool = False) -> Optional[str]:
+    """SP on the holdout per model: fold mean (large dot), the 5 fold models (small dots), the 95 % holdout
+    sampling interval of the delta method (thick bar) and the 95 % interval of the mean over folds (thin bar).
+
+    ``summary`` needs model, family, sp_mean, sigma_sampling, se_mean; ``per_fold`` needs model and sp.
+    """
+    set_academic_style()
+    d = summary.sort_values("sp_mean").reset_index(drop=True)
+    families = list(dict.fromkeys(summary["family"]))
+    colors = {f: FAMILY_COLORS.get(f, c) for f, c in zip(families, SERIES_COLORS)}
+    fig, ax = plt.subplots(figsize=(10, 0.6 * len(d) + 1.8))
+    for i, r in d.iterrows():
+        c = colors[r.family]
+        m = r.sp_mean * 100
+        ax.plot([m - level_z * r.se_mean * 100, m + level_z * r.se_mean * 100], [i, i], color=INK, linewidth=1)
+        ax.plot([m - level_z * r.sigma_sampling * 100, m + level_z * r.sigma_sampling * 100], [i, i], color=c,
+                linewidth=5, alpha=0.45, solid_capstyle="butt")
+        folds = per_fold[per_fold["model"] == r.model]["sp"] * 100
+        ax.plot(folds, np.full(len(folds), i + 0.22), linestyle="none", marker="o", markersize=3.5, color=c, alpha=0.8)
+        ax.plot([m], [i], marker="o", markersize=9, linestyle="none", color=c, markeredgecolor="#ffffff", markeredgewidth=1,
+                label=r.family if r.family not in ax.get_legend_handles_labels()[1] else None)
+        ax.text(m + level_z * max(r.se_mean, r.sigma_sampling) * 100 + 0.03, i, f"{m:.2f}", va="center", fontsize=8.5, color=INK)
+    ax.set_yticks(range(len(d)), d["model"])
+    ax.set_ylim(-0.6, len(d) - 0.2)
+    ax.set_xlabel("SP no holdout [%]: barra grossa = IC 95 % da amostragem do holdout (Delta); fina = IC 95 % da média dos folds")
+    _style_axis(ax)
+    ax.grid(False, axis="y")
+    ax.legend(loc="lower right", frameon=False)
+    fig.suptitle(title, fontweight="bold")
+    return _finish(fig, save_path, show)
+
+
+def plot_fa_posteriors(posteriors: Dict[str, Dict[str, Tuple[int, int]]], title: str, x_max_pct: Optional[float] = None,
+                       save_path: Optional[str] = None, show: bool = False) -> Optional[str]:
+    """Jeffreys posteriors Beta(k + 1/2, n - k + 1/2) of P_FA at each working point (one panel per point).
+
+    ``posteriors`` maps a panel title to {model: (k accepted jets, n jets)}; the shaded band is the 95 %
+    credible interval.
+    """
+    set_academic_style()
+    fig, axes = plt.subplots(1, len(posteriors), figsize=(5.2 * len(posteriors), 4.0), squeeze=False)
+    for ax, (panel, models) in zip(axes[0], posteriors.items()):
+        los = [stats.beta.ppf(0.0005, k + 0.5, n - k + 0.5) for k, n in models.values()]
+        his = [stats.beta.ppf(0.9995, k + 0.5, n - k + 0.5) for k, n in models.values()]
+        grid = np.linspace(min(los), max(his), 600)
+        peak = 0.0
+        for color, (name, (k, n)) in zip(LINE_COLORS, models.items()):
+            dens = stats.beta.pdf(grid, k + 0.5, n - k + 0.5)
+            peak = max(peak, float(dens.max()) / 100)
+            lo, hi = stats.beta.ppf([0.025, 0.975], k + 0.5, n - k + 0.5)
+            ax.plot(grid * 100, dens / 100, color=color, linewidth=2, label=f"{name}: {k}/{n}")
+            band = (grid >= lo) & (grid <= hi)
+            ax.fill_between(grid[band] * 100, 0, dens[band] / 100, color=color, alpha=0.15, linewidth=0)
+        ax.set_xlabel("$P_{FA}$ [%]")
+        ax.set_title(panel, fontsize=11)
+        if x_max_pct:
+            ax.set_xlim(right=x_max_pct)
+        ax.set_ylim(0, peak * 1.45)
+        ax.legend(loc="upper center", frameon=False, fontsize=8.5, ncol=1)
+        _style_axis(ax)
+    axes[0, 0].set_ylabel("Densidade a posteriori (por p.p.)")
+    fig.suptitle(title, fontweight="bold", y=1.03)
+    return _finish(fig, save_path, show)
+
+
+def plot_paired_differences(df: pd.DataFrame, title: str, save_path: Optional[str] = None, show: bool = False) -> Optional[str]:
+    """Forest plot of the paired P_FA difference (A - B) per operating point and fold, with the 95 % CI and the
+    equivalence margin (+/- delta, shaded); one panel per comparison. Filled markers: McNemar rejects H0 after Holm.
+
+    ``df`` needs comparison, operating_point, fold, diff, diff_ci_low, diff_ci_high, margin, p_holm (jets only).
+    """
+    set_academic_style()
+    comps = list(dict.fromkeys(df["comparison"]))
+    ops = list(dict.fromkeys(df["operating_point"]))
+    n_rows = len(ops) * df["fold"].nunique()
+    fig, axes = plt.subplots(1, len(comps), figsize=(5.4 * len(comps), 0.28 * n_rows + 2.2), sharey=True, squeeze=False)
+    for ax, comp in zip(axes[0], comps):
+        d = df[df["comparison"] == comp]
+        ylabels, y = [], 0
+        for op_i, op in enumerate(ops):
+            dd = d[d["operating_point"] == op].sort_values("fold")
+            margin = float(dd["margin"].iloc[0]) * 100
+            ax.fill_betweenx([y - 0.5, y + len(dd) - 0.5], -margin, margin, color=GRID, alpha=0.7, linewidth=0)
+            for _, r in dd.iterrows():
+                sig = r["p_holm"] < 0.05
+                ax.plot([r["diff_ci_low"] * 100, r["diff_ci_high"] * 100], [y, y], color=INK, linewidth=1)
+                ax.plot([r["diff"] * 100], [y], marker="o", markersize=6, color=LINE_COLORS[op_i % len(LINE_COLORS)],
+                        markerfacecolor=LINE_COLORS[op_i % len(LINE_COLORS)] if sig else "#ffffff", markeredgewidth=1.4)
+                ylabels.append(f"{op} · fold {int(r['fold'])}")
+                y += 1
+        ax.axvline(0, color=INK_SECONDARY, linewidth=0.8)
+        ax.set_yticks(range(len(ylabels)), ylabels, fontsize=8)
+        ax.invert_yaxis()
+        ax.set_xlabel("$\\Delta P_{FA}$ = A − B [p.p.] (IC 95 %, Agresti-Min)")
+        ax.set_title(comp, fontsize=10.5)
+        _style_axis(ax)
+        ax.grid(False, axis="y")
+    handles = [plt.Line2D([], [], marker="o", linestyle="none", color=INK, markerfacecolor=INK, label="McNemar rejeita $H_0$ (Holm, 5 %)"),
+               plt.Line2D([], [], marker="o", linestyle="none", color=INK, markerfacecolor="#ffffff", label="não rejeita"),
+               plt.Rectangle((0, 0), 1, 1, color=GRID, label="margem de equivalência ($\\varepsilon_{SP}$ = 0,1 p.p.)")]
+    fig.legend(handles=handles, loc="upper center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 1.0))
+    fig.suptitle(title, fontweight="bold", y=1.05)
     return _finish(fig, save_path, show)

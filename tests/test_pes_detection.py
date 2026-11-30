@@ -151,3 +151,19 @@ def test_equivalent_d_curve_masks_unestimable_tails():
     deq = det.equivalent_d_curve(pd_, pfa, n1=1000, n0=1000)
     assert np.isnan(deq[0]) and np.isnan(deq[-1])  # 0.01 jets accepted; no electron lost
     np.testing.assert_allclose(deq[1:3], det.equivalent_d(pd_[1:3], pfa[1:3]))
+
+
+def test_operating_thresholds_per_fold():
+    ev, y_ho = _toy_protocol()
+    X, y, _, _ = gaussian_two_class(n_per_class=6000, m=4, d=2.0, seed=6)
+    idx = np.random.default_rng(6).permutation(len(y))
+    y_dev = y[idx][:9600]
+    folds = [(np.arange(0, 7680), np.arange(7680, 9600)), (np.arange(1920, 9600), np.arange(0, 1920))]
+    X_dev = X[idx][:9600]
+    val = [m.scores(X_dev[va]) for m, (_, va) in zip(ev.models["Fisher"], folds)]
+    thr = bm.operating_thresholds(y_dev, folds, val)
+    assert set(thr[0]) == {"Joelho", "Tight", "Medium", "Loose"}
+    knee = ev.knee[ev.knee["detector"] == "Fisher"]["threshold"].to_numpy()
+    np.testing.assert_allclose([t["Joelho"] for t in thr], knee)
+    wp = ev.working_points[(ev.working_points["detector"] == "Fisher") & (ev.working_points["working_point"] == "Tight")]
+    np.testing.assert_allclose([t["Tight"] for t in thr], wp["threshold"].to_numpy())

@@ -9,7 +9,7 @@ Extensão do projeto de otimização para a disciplina de Processamento Estatís
 | 0 | Dados, divisão e contrato com a otimização | implementada |
 | 1 | Caracterização estatística e redução de dimensionalidade | implementada |
 | 3 | Detector de Neyman-Pearson / Fisher como referência ótima | implementada |
-| 2 | Incerteza (CRLB, Método Delta, Beta) e McNemar da CNN1D | Fase 3 |
+| 2 | Incerteza (CRLB, Método Delta, Beta) e McNemar da CNN1D | implementada |
 
 ---
 
@@ -137,8 +137,78 @@ O do notebook 01: em cada um dos 5 *folds*, ajuste no treino do *fold*, limiar e
 
 ---
 
+## 5. Etapa 2: Generalização da CNN1D Quantizada
+
+### 5.1 Previsões por evento
+
+O notebook 01 não guarda as saídas por evento de todos os modelos. `src.pes.predictions` refaz a validação cruzada pareada (FP32 de *warm-start*, 8 bits uniforme e a alocação KKT confirmada, em cada *fold*) com as mesmas funções de `src.training`, entradas `float32`, *folds*, sementes ($42+k$), épocas e configuração de QAT, e guarda as saídas em cache (`evaluation/cnn_predictions.npz`). Na mesma máquina o resultado é determinístico; entre CPUs diferentes os *kernels* oneDNN arredondam de forma distinta, o que mantém os FP32 a $\sim10^{-6}$ do notebook 01 mas pode mover os modelos quantizados em até $\sim0{,}1$ p.p. (um peso perto de uma fronteira de quantização muda de nível). A tabela `cnn_reproduction_check.csv` registra a diferença, e todos os números da CNN1D na Etapa 2 vêm da reprodução.
+
+### 5.2 Incerteza com limiar fixo
+
+Com o limiar escolhido na validação, $k_1 \sim \mathcal{B}(N_1, P_D)$ e $k_0 \sim \mathcal{B}(N_0, P_{FA})$ independentes.
+
+**CRLB.** Para $N$ ensaios de Bernoulli, $\ln p(k; P) = k\ln P + (N-k)\ln(1-P) + c$, $I(P) = -\mathbb{E}\big[\partial^2 \ln p/\partial P^2\big] = N/(P(1-P))$; o estimador $\hat P = k/N$ é não enviesado com $\operatorname{Var}\{\hat P\} = P(1-P)/N = I(P)^{-1}$, logo eficiente. Com $N_1 = 7.713$: $\sigma_{\hat P_D} = 0{,}223$; $0{,}178$; $0{,}138$ p.p. em $P_D = 96$; $97{,}5$; $98{,}5\,\%$.
+
+**Método Delta.** Com $u = P_D$, $v = 1 - P_{FA}$, $SP = (uv)^{1/4}\big(\tfrac{u+v}{2}\big)^{1/2}$:
+
+$$\frac{\partial SP}{\partial P_D} = SP\Big(\frac{1}{4u} + \frac{1}{2(u+v)}\Big), \qquad \frac{\partial SP}{\partial P_{FA}} = -SP\Big(\frac{1}{4v} + \frac{1}{2(u+v)}\Big),$$
+
+$$\operatorname{Var}\{\widehat{SP}\} \approx \Big(\frac{\partial SP}{\partial P_D}\Big)^2\frac{P_D(1-P_D)}{N_1} + \Big(\frac{\partial SP}{\partial P_{FA}}\Big)^2\frac{P_{FA}(1-P_{FA})}{N_0}.$$
+
+**Bayes (Jeffreys).** Com a priori $\text{Beta}(\tfrac12,\tfrac12)$, $P \mid k \sim \text{Beta}(k+\tfrac12, N-k+\tfrac12)$; o intervalo de credibilidade fica em $[0,1]$ e mantém cobertura próxima da nominal com poucas contagens (cauda da ROC), onde o intervalo normal (Wald) falha (teste `test_jeffreys_interval_edges_and_tail_coverage`). A posteriori do SP sai por Monte Carlo das duas Betas.
+
+***Bootstrap*** estratificado com limiar fixo: as contagens reamostradas são $\mathcal{B}(N, k/N)$; confirma a linearização do Delta.
+
+**Componentes de variância.** Os $K = 5$ modelos de *fold* são avaliados nos mesmos eventos do *holdout*: $\sigma_{\text{folds}}$ (dispersão entre modelos) mede a variabilidade de treino e de limiar; $\sigma_{\text{amostragem}}$ (Delta) mede a amostragem do *holdout*, comum aos $K$ modelos. Para a média dos *folds*, $\text{EP} = \sqrt{\sigma_{\text{amostragem}}^2 + \sigma_{\text{folds}}^2/K}$.
+
+### 5.3 McNemar, Holm e equivalência
+
+Para cada *fold* e ponto de operação (joelho e *working points*), A e B decidem nos seus próprios limiares de validação sobre os mesmos eventos. Por classe, só os discordantes importam: $b$ (aceito só por A), $c$ (aceito só por B); sob $H_0$, $b \sim \mathcal{B}(b+c, \tfrac12)$ e $p = \min\{1, 2P(X \le \min(b,c))\}$ (exato). Holm corrige a família de cada comparação (5 *folds* × 4 pontos × 2 classes).
+
+Não rejeitar $H_0$ não demonstra equivalência. A diferença pareada $(b-c)/n$ recebe o intervalo de Agresti-Min (½ somado a cada célula), e A e B são **equivalentes (TOST, 5 %)** se o IC de 90 % couber em $\pm\delta$. A margem vem da tolerância da otimização, $\varepsilon_{SP} = 0{,}1$ p.p., pelo gradiente do SP no ponto de operação de B:
+
+$$\delta_{FA} = \frac{\varepsilon_{SP}}{|\partial SP/\partial P_{FA}|} \approx 0{,}2 \text{ p.p.}, \qquad \delta_{PD} = \frac{\varepsilon_{SP}}{\partial SP/\partial P_D} \approx 0{,}2 \text{ p.p.}$$
+
+**Agregação dos *folds*.** Os testes dos 5 *folds* não são independentes (mesmos eventos), mas os eventos são. Com $d_i = \frac1K\sum_k(A_{ik} - B_{ik})$, $\bar d$ é a média das diferenças por *fold* e $\text{EP}(\bar d) = \hat\sigma_d/\sqrt{n}$; esse teste agregado (z, TOST) média o ruído de treino e tem mais poder que um *fold* isolado.
+
+---
+
+## 6. Resultados Principais (`iet=5`, `ieta=0`, alocação KKT `w = [5, 3, 6]`)
+
+Fontes: `results/mc21_13p6TeV.Zee.JF17.2sigma.5M/PES_Ringer/iet5/ieta0/v{0,2}/` (`metadata/pes_stage1_summary.json`, `pes_stage3_summary.json`, `pes_final_summary.{csv,json}` e os CSVs de `evaluation/`). *Holdout*: SP no joelho com limiar da validação, média dos 5 *folds* ± erro padrão total.
+
+| Modelo | MACs | LUTs VU13P | SP *holdout* [%] | $P_{FA}$ Medium [%] (IC Jeffreys) |
+| :--- | ---: | ---: | ---: | ---: |
+| Logística, v2 normalizada sobre 100 anéis | 25 | — | 98,94 ± 0,08 | 0,66 [0,50; 0,86] |
+| Logística, v2 nativa | 25 | — | 98,04 ± 0,11 | 2,17 [1,86; 2,51] |
+| CNN1D FP32 | 1.376 | — | 97,71 ± 0,13 | 2,48 [2,15; 2,85] |
+| CNN1D 8 bits | 1.376 | 25.131 | 97,69 ± 0,14 | 2,50 [2,17; 2,87] |
+| CNN1D KKT 5-3-6 | 1.376 | 10.242 | 97,68 ± 0,13 | 2,60 [2,26; 2,97] |
+| QDA, v2 nativa¹ | 675 | — | 97,20 | 3,21 |
+| Fisher, v2 nativa | 25 | — | 96,16 ± 0,16 | 5,14 [4,66; 5,65] |
+
+¹ Só na Etapa 3 (média dos *folds*, sem a análise de incerteza da Etapa 2).
+
+**Etapa 1.** Todos os eventos estão no simplex e nenhum anel é negativo; os anéis externos do EM1 são nulos em até 80 % dos elétrons e os hadrônicos em 97–99,6 %. A Gama tem o menor AIC em 19/25 (elétrons) e 21/25 (jatos) anéis. A covariância tem posto exatamente $M-1$ e $d^2$ converge para $\Delta\mathbf{s}^\top\mathbf{C}^+\Delta\mathbf{s}$ (11,1 na v2; 25,4 no v0). A renormalização da v2 apaga a fração de energia contida nos 25 anéis (elétrons 0,89, jatos 0,55): os mesmos 25 anéis normalizados sobre os 100 levam o Fisher de 96,1 % para 98,7 % de SP.
+
+**Etapa 3.** A estatística de Fisher tem $\sigma_0/\sigma_1 = 2{,}5$ (jatos muito mais espalhados) e caudas mais pesadas que a gaussiana na região de sobreposição; a ROC teórica $Q(Q^{-1}(P_{FA}) - d)$ prevê $P_D = 84\,\%$ em $P_{FA} = 1\,\%$ contra 65 % medidos. O QDA (NP gaussiano com covariâncias distintas) fica abaixo da logística: os anéis estão longe da gaussianidade. A CNN1D ganha +1,56 p.p. sobre o Fisher, mas perde 0,33 ± 0,05 p.p. para a logística na mesma entrada.
+
+**Etapa 2.**
+* CRLB: $\sigma_{\hat P_D} = 0{,}223$; $0{,}178$; $0{,}138$ p.p. em Tight, Medium e Loose ($N_1 = 7.713$). Para a CNN1D, a amostragem do *holdout* ($\sigma = 0{,}12$ p.p. no SP; Delta, Bayes e *bootstrap* concordam) e a variação entre *folds* ($0{,}12$ p.p.) têm o mesmo tamanho; os detectores lineares variam bem menos entre *folds* (0,02–0,07 p.p.).
+* **KKT × FP32:** $\Delta SP = -0{,}03$ p.p.; teste agregado: equivalentes dentro de $\pm\delta \approx 0{,}2$ p.p. ($\varepsilon_{SP} = 0{,}1$ p.p.) em 7 dos 8 casos (pontos × classes); a exceção (Tight, elétrons) é inconclusiva, não diferente. Há um aumento de $P_{FA}$ detectável mas dentro da margem: +0,11 [+0,04; +0,19] p.p. no Medium ($p_{\text{Holm}} = 0{,}03$). **KKT × 8 bits:** equivalentes nos 8 casos.
+* **Logística (25 MACs) × CNN1D FP32:** $P_{FA}$ menor em 0,25 a 0,58 p.p. em todos os pontos ($p_{\text{Holm}} \le 0{,}002$), sem diferença significativa em $P_D$.
+* A reprodução da CNN1D difere do notebook 01 em até 0,024 p.p. (validação) e 0,11 p.p. (*holdout*), por arredondamento entre CPUs.
+
+**Conclusões.** (1) A quantização KKT 5-3-6 preserva a generalização dentro da tolerância da otimização, agora com teste de equivalência, usando 59 % menos LUTs que o 8 bits uniforme. (2) Nesta região e com esta entrada, as camadas não lineares da CNN1D não trazem ganho sobre um detector linear bem ajustado; o Fisher subestima o melhor detector linear porque a hipótese gaussiana de covariância comum falha. (3) Normalizar sobre os 100 anéis antes de fatiar (mesmas 25 entradas) vale cerca de +1 p.p. de SP para os detectores lineares; fica como sugestão para a otimização.
+
+---
+
 ## Referências
 
 * D. H. Foley, J. W. Sammon, "An optimal set of discriminant vectors", *IEEE Trans. Computers*, C-24(3), 1975.
 * S. M. Kay, *Fundamentals of Statistical Signal Processing*, Vols. I (estimação, CRLB) e II (detecção, Neyman-Pearson).
+* Q. McNemar, "Note on the sampling error of the difference between correlated proportions or percentages", *Psychometrika* 12, 1947.
+* A. Agresti, Y. Min, "Simple improved confidence intervals for comparing matched proportions", *Statistics in Medicine* 24, 2005.
+* L. D. Brown, T. T. Cai, A. DasGupta, "Interval estimation for a binomial proportion", *Statistical Science* 16, 2001 (intervalo de Jeffreys).
+* S. Holm, "A simple sequentially rejective multiple test procedure", *Scandinavian Journal of Statistics* 6, 1979.
 * Componentes principais de discriminação e o Neural Ringer: trabalhos do grupo Ringer (UFRJ/COPPE) sobre extração de características por PCD neural.

@@ -79,6 +79,8 @@ class OptimizationArtifacts:
     evaluation_summary: Optional[pd.DataFrame]
     cv_results: Optional[pd.DataFrame] = None
     cnn_macs: Optional[int] = None
+    sp_tolerance: Optional[float] = None
+    lut: Dict[str, float] = field(default_factory=dict)
 
     @property
     def allocation_label(self) -> str:
@@ -141,7 +143,19 @@ def load_optimization_artifacts(
         evaluation_summary=_read_csv(os.path.join(base, "evaluation", "region_evaluation_summary.csv")),
         cv_results=_read_csv(os.path.join(base, "metadata", "cross_validation_results.csv")),
         cnn_macs=cnn_macs,
+        sp_tolerance=(kkt.get("selection") or {}).get("sp_tolerance"),
+        lut=_lut(reference, _read_csv(os.path.join(base, "evaluation", "region_evaluation_summary.csv"))),
     )
+
+
+def _lut(reference_8bit: Dict[str, Any], evaluation_summary: Optional[pd.DataFrame]) -> Dict[str, float]:
+    """LUTs of the uniform 8-bit reference (calibrated cost model) and of the exported KKT model (trained weights)."""
+    out = {}
+    if (reference_8bit.get("resources") or {}).get("LUT") is not None:
+        out["u8"] = float(reference_8bit["resources"]["LUT"])
+    if evaluation_summary is not None and "vu13p_LUT" in evaluation_summary.columns:
+        out["kkt"] = float(evaluation_summary["vu13p_LUT"].iloc[0])
+    return out
 
 
 def _cnn_macs(repro: Dict[str, Any]) -> Optional[int]:

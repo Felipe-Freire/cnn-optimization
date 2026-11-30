@@ -138,3 +138,16 @@ def paired_against(knee: pd.DataFrame, reference: str, metric: str = "sp_holdout
         both = pivot[[det, reference]].dropna()
         rows.append({"detector": det, "reference": reference, **paired_difference(both[det], both[reference])})
     return pd.DataFrame(rows)
+
+
+def operating_thresholds(y_dev: np.ndarray, folds: Sequence[Tuple[np.ndarray, np.ndarray]],
+                         val_scores: Sequence[np.ndarray], working_points: Mapping[str, float] = WORKING_POINTS
+                         ) -> List[Dict[str, float]]:
+    """Per fold, the thresholds chosen on the fold's validation scores: 'Joelho' (SP knee) and each working point."""
+    y_dev = np.asarray(y_dev).ravel()
+    out = []
+    for (_, va), s_va in zip(folds, val_scores):
+        thr = {"Joelho": sp_knee(y_dev[va], s_va)[3]}
+        thr.update({wp: threshold_at_pd(y_dev[va], s_va, target) for wp, target in working_points.items()})
+        out.append(thr)
+    return out
