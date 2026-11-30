@@ -1,4 +1,4 @@
-"""PES stage 3: Gaussian detection theory, QDA/logistic detectors, working points and the holdout protocol."""
+"""PES detection: Gaussian detection theory, QDA/logistic detectors, working points and the holdout protocol."""
 
 import matplotlib
 
@@ -126,7 +126,7 @@ def test_cnn_reference_from_the_committed_run():
     assert ref[ref["detector"] == "CNN1D FP32"]["d_eq_holdout"].isna().all()
 
 
-def test_stage3_figures(tmp_path):
+def test_detection_figures(tmp_path):
     ev, y_ho = _toy_protocol()
     grid = np.logspace(-3, -0.5, 40)
     curves = {name: ev.mean_roc(name, y_ho, grid) for name in ["Fisher", "Logística"]}

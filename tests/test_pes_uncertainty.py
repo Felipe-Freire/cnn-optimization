@@ -1,4 +1,4 @@
-"""PES stage 2: CRLB, delta method, Beta posteriors, McNemar/Holm/equivalence and the CNN score cache."""
+"""PES uncertainty and paired tests: CRLB, delta method, Beta posteriors, McNemar/Holm/equivalence and the CNN score cache."""
 
 import numpy as np
 import pandas as pd

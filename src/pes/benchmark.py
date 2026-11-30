@@ -6,8 +6,8 @@ on the isolated holdout set. This is how notebook 01 evaluates the CNN1D (FP32, 
 allocation are trained on the same folds), so the linear/quadratic references and the CNN can be
 compared fold by fold on the same holdout events.
 
-Only the committed outputs of notebook 01 are used for the CNN here (SP on the holdout per fold, and
-P_D/P_FA of the KKT model); per-event CNN predictions come with the uncertainty / McNemar analyses.
+``cnn_holdout_reference`` reads the CNN results exported by notebook 01 (SP on the holdout per fold, and
+P_D/P_FA of the KKT model); the per-event CNN scores are reproduced by ``src.pes.predictions``.
 """
 
 from dataclasses import dataclass, field

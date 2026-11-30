@@ -64,7 +64,7 @@ def test_covariance_and_reduction_figures(tmp_path):
         assert (tmp_path / f"{name}.png").stat().st_size > 10_000
 
 
-def test_stage2_figures(tmp_path):
+def test_uncertainty_figures(tmp_path):
     summary = pd.DataFrame({"model": ["A", "B"], "family": ["Linear", "CNN1D"], "sp_mean": [0.98, 0.977],
                             "sigma_sampling": [0.0011, 0.0012], "se_mean": [0.0012, 0.0013]})
     per_fold = pd.DataFrame({"model": ["A"] * 3 + ["B"] * 3, "sp": [0.979, 0.98, 0.981, 0.976, 0.977, 0.978]})

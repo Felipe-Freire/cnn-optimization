@@ -2,14 +2,15 @@
 
 Extensão do projeto de otimização para a disciplina de Processamento Estatístico de Sinais. Código em `src/pes/`, notebook `notebooks/03_pes_statistical_analysis.ipynb` (gerado por `scripts/generate_pes_notebook.py`), testes em `tests/test_pes_*.py`. As saídas ficam em `results/<prefix>/PES_Ringer/iet5/ieta0/v{0,2}/`.
 
-**Desacoplamento.** Nenhum arquivo da otimização é alterado. A análise reutiliza `src.metrics` (fatiamento e normalização $L_1$), lê os resultados da otimização só por `src.pes.artifacts` e grava numa árvore própria.
+**Integração com a otimização.** A análise reutiliza `src.metrics` (fatiamento e normalização $L_1$), lê os resultados da otimização só por `src.pes.artifacts` e grava numa árvore própria de resultados.
 
-| Etapa | Conteúdo | Estado |
-| :--- | :--- | :--- |
-| 0 | Dados, divisão e contrato com a otimização | implementada |
-| 1 | Caracterização estatística e redução de dimensionalidade | implementada |
-| 3 | Detector de Neyman-Pearson / Fisher como referência ótima | implementada |
-| 2 | Incerteza (CRLB, Método Delta, Beta) e McNemar da CNN1D | implementada |
+| Seção | Conteúdo |
+| :--- | :--- |
+| 0 | Dados, divisão e alocação de bits avaliada |
+| 1–3 | Caracterização estatística, covariância singular e redução de dimensionalidade |
+| 4 | Detector de Neyman-Pearson / Fisher como referência |
+| 5 | Generalização da CNN1D quantizada: incerteza, McNemar e equivalência |
+| 6 | Resultados principais |
 
 ---
 
@@ -18,10 +19,10 @@ Extensão do projeto de otimização para a disciplina de Processamento Estatís
 * Região $(\text{iet}=5, \text{ieta}=0)$, primeiros $n_s = \min(N_e, N_j)$ eventos de cada classe: $2 n_s = 77.126$ eventos.
 * `v2` = primeiro $1/4$ dos anéis de cada camada (PS 2, EM1 16, EM2 2, EM3 2, HAD 1+1+1), **fatiado antes** da normalização $L_1$, de modo que os 25 anéis somam 1. A `v0` é normalizada sobre os 100 anéis.
 * Divisão estratificada 80/20 (`random_state=42`) sorteada sobre os índices dos eventos: a mesma para `v0` e `v2`, e idêntica ao `X_dev`/`X_holdout` do notebook 01 (teste `test_region_v2_float32_view_equals_notebook_01`). *Holdout*: 15.426 eventos, $N_1 = 7.713$ elétrons.
-* **A Etapa 1 usa só o desenvolvimento**, com os 5 *folds* do notebook 01; o *holdout* fica para as etapas 2 e 3.
+* **As Seções 1–3 usam só o desenvolvimento**, com os 5 *folds* do notebook 01; o *holdout* é usado apenas na avaliação dos detectores (Seção 4) e da CNN1D (Seção 5).
 * As estatísticas usam a visão `float64` (normalização em dupla precisão); a CNN usa a `float32` do notebook 01.
 
-**Alocação avaliada.** A alocação comparada nas etapas 2 e 3 é lida de `kkt_allocation_results.json → cv_confirmation.w_bits`. Na execução atual da otimização é `w = [5, 3, 6]` bits (`conv1d_1`, `dense_1`, `output_dense`), ativações de 8 bits e entrada `ufixed<8,0>`. O "2-5-8 bits" do resumo da proposta vem da versão antiga (KKT por BOPs, na `main`) e deve ser atualizado.
+**Alocação avaliada.** A alocação comparada nas Seções 4 e 5 é lida de `kkt_allocation_results.json → cv_confirmation.w_bits` (a alocação confirmada pela validação cruzada pareada da otimização): `w = [5, 3, 6]` bits (`conv1d_1`, `dense_1`, `output_dense`), ativações de 8 bits e entrada `ufixed<8,0>`.
 
 ---
 
@@ -100,7 +101,7 @@ isto é, os 25 anéis normalizados sobre os 100 são a v2 nativa multiplicada pe
 
 ---
 
-## 4. Etapa 3: Detector de Neyman-Pearson como Referência
+## 4. Detector de Neyman-Pearson como Referência
 
 ### 4.1 Do teste de razão de verossimilhança ao filtro casado
 
@@ -133,15 +134,15 @@ $$d_{eq} = Q^{-1}(P_{FA}) - Q^{-1}(P_D) = Q^{-1}(P_{FA})\Big(1 - \frac{\sigma_0}
 
 ### 4.4 Protocolo no *holdout*
 
-O do notebook 01: em cada um dos 5 *folds*, ajuste no treino do *fold*, limiar escolhido na validação do *fold* (joelho do SP; *working points* pelo maior limiar que mantém o $P_D$ alvo: Tight 96 %, Medium 97,5 %, Loose 98,5 %), medida no *holdout*. Cada detector é comparado à CNN1D treinada nos mesmos dados pela diferença pareada por *fold* $\overline{\Delta SP} \pm \text{EP}$. Da CNN1D usam-se os resultados já exportados (SP no *holdout* do FP32, 8 bits e KKT; $P_D$/$P_{FA}$ da KKT); as previsões por evento entram na Etapa 2.
+O do notebook 01: em cada um dos 5 *folds*, ajuste no treino do *fold*, limiar escolhido na validação do *fold* (joelho do SP; *working points* pelo maior limiar que mantém o $P_D$ alvo: Tight 96 %, Medium 97,5 %, Loose 98,5 %), medida no *holdout*. Cada detector é comparado à CNN1D treinada nos mesmos dados pela diferença pareada por *fold* $\overline{\Delta SP} \pm \text{EP}$. Da CNN1D usam-se os resultados exportados pelo notebook 01 (SP no *holdout* do FP32, 8 bits e KKT; $P_D$/$P_{FA}$ da KKT); as previsões por evento são reproduzidas como descrito na Seção 5.1.
 
 ---
 
-## 5. Etapa 2: Generalização da CNN1D Quantizada
+## 5. Generalização da CNN1D Quantizada
 
 ### 5.1 Previsões por evento
 
-O notebook 01 não guarda as saídas por evento de todos os modelos. `src.pes.predictions` refaz a validação cruzada pareada (FP32 de *warm-start*, 8 bits uniforme e a alocação KKT confirmada, em cada *fold*) com as mesmas funções de `src.training`, entradas `float32`, *folds*, sementes ($42+k$), épocas e configuração de QAT, e guarda as saídas em cache (`evaluation/cnn_predictions.npz`). Na mesma máquina o resultado é determinístico; entre CPUs diferentes os *kernels* oneDNN arredondam de forma distinta, o que mantém os FP32 a $\sim10^{-6}$ do notebook 01 mas pode mover os modelos quantizados em até $\sim0{,}1$ p.p. (um peso perto de uma fronteira de quantização muda de nível). A tabela `cnn_reproduction_check.csv` registra a diferença, e todos os números da CNN1D na Etapa 2 vêm da reprodução.
+O notebook 01 não guarda as saídas por evento de todos os modelos. `src.pes.predictions` refaz a validação cruzada pareada (FP32 de *warm-start*, 8 bits uniforme e a alocação KKT confirmada, em cada *fold*) com as mesmas funções de `src.training`, entradas `float32`, *folds*, sementes ($42+k$), épocas e configuração de QAT, e guarda as saídas em cache (`evaluation/cnn_predictions.npz`). Na mesma máquina o resultado é determinístico; entre CPUs diferentes os *kernels* oneDNN arredondam de forma distinta, o que mantém os FP32 a $\sim10^{-6}$ do notebook 01 mas pode mover os modelos quantizados em até $\sim0{,}1$ p.p. (um peso perto de uma fronteira de quantização muda de nível). A tabela `cnn_reproduction_check.csv` registra a diferença, e todos os números da CNN1D desta seção vêm da reprodução.
 
 ### 5.2 Incerteza com limiar fixo
 
@@ -175,7 +176,7 @@ $$\delta_{FA} = \frac{\varepsilon_{SP}}{|\partial SP/\partial P_{FA}|} \approx 0
 
 ## 6. Resultados Principais (`iet=5`, `ieta=0`, alocação KKT `w = [5, 3, 6]`)
 
-Fontes: `results/mc21_13p6TeV.Zee.JF17.2sigma.5M/PES_Ringer/iet5/ieta0/v{0,2}/` (`metadata/pes_stage1_summary.json`, `pes_stage3_summary.json`, `pes_final_summary.{csv,json}` e os CSVs de `evaluation/`). *Holdout*: SP no joelho com limiar da validação, média dos 5 *folds* ± erro padrão total.
+Fontes: `results/mc21_13p6TeV.Zee.JF17.2sigma.5M/PES_Ringer/iet5/ieta0/v{0,2}/` (`metadata/pes_characterization_summary.json`, `pes_detection_summary.json`, `pes_final_summary.{csv,json}` e os CSVs de `evaluation/`). *Holdout*: SP no joelho com limiar da validação, média dos 5 *folds* ± erro padrão total.
 
 | Modelo | MACs | LUTs VU13P | SP *holdout* [%] | $P_{FA}$ Medium [%] (IC Jeffreys) |
 | :--- | ---: | ---: | ---: | ---: |
@@ -187,13 +188,13 @@ Fontes: `results/mc21_13p6TeV.Zee.JF17.2sigma.5M/PES_Ringer/iet5/ieta0/v{0,2}/` 
 | QDA, v2 nativa¹ | 675 | — | 97,20 | 3,21 |
 | Fisher, v2 nativa | 25 | — | 96,16 ± 0,16 | 5,14 [4,66; 5,65] |
 
-¹ Só na Etapa 3 (média dos *folds*, sem a análise de incerteza da Etapa 2).
+¹ Avaliado só na comparação de detectores (Seção 4: média dos *folds*, sem a análise de incerteza da Seção 5).
 
-**Etapa 1.** Todos os eventos estão no simplex e nenhum anel é negativo; os anéis externos do EM1 são nulos em até 80 % dos elétrons e os hadrônicos em 97–99,6 %. A Gama tem o menor AIC em 19/25 (elétrons) e 21/25 (jatos) anéis. A covariância tem posto exatamente $M-1$ e $d^2$ converge para $\Delta\mathbf{s}^\top\mathbf{C}^+\Delta\mathbf{s}$ (11,1 na v2; 25,4 no v0). A renormalização da v2 apaga a fração de energia contida nos 25 anéis (elétrons 0,89, jatos 0,55): os mesmos 25 anéis normalizados sobre os 100 levam o Fisher de 96,1 % para 98,7 % de SP.
+**Caracterização.** Todos os eventos estão no simplex e nenhum anel é negativo; os anéis externos do EM1 são nulos em até 80 % dos elétrons e os hadrônicos em 97–99,6 %. A Gama tem o menor AIC em 19/25 (elétrons) e 21/25 (jatos) anéis. A covariância tem posto exatamente $M-1$ e $d^2$ converge para $\Delta\mathbf{s}^\top\mathbf{C}^+\Delta\mathbf{s}$ (11,1 na v2; 25,4 no v0). A renormalização da v2 apaga a fração de energia contida nos 25 anéis (elétrons 0,89, jatos 0,55): os mesmos 25 anéis normalizados sobre os 100 levam o Fisher de 96,1 % para 98,7 % de SP.
 
-**Etapa 3.** A estatística de Fisher tem $\sigma_0/\sigma_1 = 2{,}5$ (jatos muito mais espalhados) e caudas mais pesadas que a gaussiana na região de sobreposição; a ROC teórica $Q(Q^{-1}(P_{FA}) - d)$ prevê $P_D = 84\,\%$ em $P_{FA} = 1\,\%$ contra 65 % medidos. O QDA (NP gaussiano com covariâncias distintas) fica abaixo da logística: os anéis estão longe da gaussianidade. A CNN1D ganha +1,56 p.p. sobre o Fisher, mas perde 0,33 ± 0,05 p.p. para a logística na mesma entrada.
+**Detectores de referência.** A estatística de Fisher tem $\sigma_0/\sigma_1 = 2{,}5$ (jatos muito mais espalhados) e caudas mais pesadas que a gaussiana na região de sobreposição; a ROC teórica $Q(Q^{-1}(P_{FA}) - d)$ prevê $P_D = 84\,\%$ em $P_{FA} = 1\,\%$ contra 65 % medidos. O QDA (NP gaussiano com covariâncias distintas) fica abaixo da logística: os anéis estão longe da gaussianidade. A CNN1D ganha +1,56 p.p. sobre o Fisher, mas perde 0,33 ± 0,05 p.p. para a logística na mesma entrada.
 
-**Etapa 2.**
+**Generalização da CNN1D.**
 * CRLB: $\sigma_{\hat P_D} = 0{,}223$; $0{,}178$; $0{,}138$ p.p. em Tight, Medium e Loose ($N_1 = 7.713$). Para a CNN1D, a amostragem do *holdout* ($\sigma = 0{,}12$ p.p. no SP; Delta, Bayes e *bootstrap* concordam) e a variação entre *folds* ($0{,}12$ p.p.) têm o mesmo tamanho; os detectores lineares variam bem menos entre *folds* (0,02–0,07 p.p.).
 * **KKT × FP32:** $\Delta SP = -0{,}03$ p.p.; teste agregado: equivalentes dentro de $\pm\delta \approx 0{,}2$ p.p. ($\varepsilon_{SP} = 0{,}1$ p.p.) em 7 dos 8 casos (pontos × classes); a exceção (Tight, elétrons) é inconclusiva, não diferente. Há um aumento de $P_{FA}$ detectável mas dentro da margem: +0,11 [+0,04; +0,19] p.p. no Medium ($p_{\text{Holm}} = 0{,}03$). **KKT × 8 bits:** equivalentes nos 8 casos.
 * **Logística (25 MACs) × CNN1D FP32:** $P_{FA}$ menor em 0,25 a 0,58 p.p. em todos os pontos ($p_{\text{Holm}} \le 0{,}002$), sem diferença significativa em $P_D$.

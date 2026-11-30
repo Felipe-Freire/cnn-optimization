@@ -321,7 +321,7 @@ def plot_component_scores(projections: Dict[str, np.ndarray], score_labels: Dict
     return _finish(fig, save_path, show)
 
 
-# ----------------------------------------------------------------------------- stage 3: detection
+# ----------------------------------------------------------------------------- detection
 def _pct_axis_pd(ax, lo: float = 0.85) -> None:
     ax.set_ylim(lo * 100, 100.2)
     ax.set_ylabel("$P_D$ [%]")
@@ -457,7 +457,7 @@ def plot_detector_comparison(summary: pd.DataFrame, title: str, metric: str = "s
     return _finish(fig, save_path, show)
 
 
-# ----------------------------------------------------------------------------- stage 2: uncertainty and tests
+# ----------------------------------------------------------------------------- uncertainty and paired tests
 def plot_sp_uncertainty(summary: pd.DataFrame, per_fold: pd.DataFrame, title: str, level_z: float = 1.96,
                         save_path: Optional[str] = None, show: bool = False) -> Optional[str]:
     """SP on the holdout per model: fold mean (large dot), the 5 fold models (small dots), the 95 % holdout
