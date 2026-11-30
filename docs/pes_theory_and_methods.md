@@ -8,7 +8,7 @@ Extensão do projeto de otimização para a disciplina de Processamento Estatís
 | :--- | :--- | :--- |
 | 0 | Dados, divisão e contrato com a otimização | implementada |
 | 1 | Caracterização estatística e redução de dimensionalidade | implementada |
-| 3 | Detector de Neyman-Pearson / Fisher como referência ótima | Fase 2 |
+| 3 | Detector de Neyman-Pearson / Fisher como referência ótima | implementada |
 | 2 | Incerteza (CRLB, Método Delta, Beta) e McNemar da CNN1D | Fase 3 |
 
 ---
@@ -97,6 +97,43 @@ $$\mathbf{x}^{(0)}_S = f\,\mathbf{x}^{(2)}, \qquad f = \sum_{i\in S} x^{(0)}_i \
 isto é, os 25 anéis normalizados sobre os 100 são a v2 nativa multiplicada pela **fração da energia contida nos anéis mantidos** (a contenção do chuveiro nos anéis internos). A renormalização da v2 fixa $\sum_{i\in S} x^{(2)}_i = 1$ e apaga $f$. A experiência com $[\mathbf{x}^{(2)}, f]$ (26 entradas) testa diretamente se é $f$ que carrega a diferença.
 
 **Dois detectores lineares.** Fisher (momentos de 1ª e 2ª ordem, ótimo de NP sob gaussianidade com covariância comum) e regressão logística (máxima verossimilhança dos rótulos, sem essa hipótese), ambos com um MAC por entrada. Sob o modelo gaussiano os dois estimam a mesma direção (teste `test_logistic_matches_fisher_on_gaussian_equal_covariance`); nos anéis, a distância entre eles mede o custo da hipótese gaussiana.
+
+---
+
+## 4. Etapa 3: Detector de Neyman-Pearson como Referência
+
+### 4.1 Do teste de razão de verossimilhança ao filtro casado
+
+Pelo lema de Neyman-Pearson, o detector que maximiza $P_D$ para um $P_{FA}$ fixo compara a razão de verossimilhança $L(\mathbf{x}) = p(\mathbf{x}\mid\mathcal{H}_1)/p(\mathbf{x}\mid\mathcal{H}_0)$ com um limiar. Sob $\mathbf{x} = \mathbf{s}_i + \mathbf{n}$, $\mathbf{n} \sim \mathcal{N}(\mathbf{0}, \mathbf{C})$ comum,
+
+$$\ln L(\mathbf{x}) = \Delta\mathbf{s}^\top\mathbf{C}^{-1}\mathbf{x} - \tfrac{1}{2}\big(\mathbf{s}_1^\top\mathbf{C}^{-1}\mathbf{s}_1 - \mathbf{s}_0^\top\mathbf{C}^{-1}\mathbf{s}_0\big),$$
+
+e o termo constante vai para o limiar: $T(\mathbf{x}) = \Delta\mathbf{s}^\top\mathbf{C}^{-1}\mathbf{x}$. Com $\mathbf{W} = \mathbf{C}^{-1/2}$, $T = (\mathbf{W}\Delta\mathbf{s})^\top(\mathbf{W}\mathbf{x})$: o ruído branqueado $\mathbf{W}\mathbf{n}$ tem covariância $\mathbf{I}$ e $T$ é o **filtro casado** ao sinal branqueado. $T$ é gaussiana sob as duas hipóteses, com médias $\Delta\mathbf{s}^\top\mathbf{C}^{-1}\mathbf{s}_i$ e variância comum $d^2 = \Delta\mathbf{s}^\top\mathbf{C}^{-1}\Delta\mathbf{s}$, logo
+
+$$P_{FA} = Q\!\left(\frac{\gamma - \mu_0}{d}\right), \qquad P_D = Q\!\left(\frac{\gamma - \mu_0 - d^2}{d}\right) = Q\big(Q^{-1}(P_{FA}) - d\big).$$
+
+No simplex, usa-se $\mathbf{C}_{\text{reg}}$ (Seção 2): como $\Delta\mathbf{s}\perp\mathbf{1}$, o detector não depende de $\varepsilon$ ao longo da direção nula. Custo: $M = 25$ MACs.
+
+### 4.2 Diagnóstico do modelo: binormal e $d$ equivalente
+
+Se $T\mid\mathcal{H}_k \sim \mathcal{N}(\mu_k, \sigma_k^2)$ com $\sigma_0 \ne \sigma_1$ (modelo binormal), aceitar $T \ge \gamma$ dá $\gamma = \mu_0 + \sigma_0 Q^{-1}(P_{FA})$ e
+
+$$P_D = Q\!\left(\frac{\sigma_0\,Q^{-1}(P_{FA}) - (\mu_1 - \mu_0)}{\sigma_1}\right),$$
+
+uma reta de inclinação $\sigma_0/\sigma_1$ em eixos de desvio normal. O **$d$ equivalente** de um ponto de operação,
+
+$$d_{eq} = Q^{-1}(P_{FA}) - Q^{-1}(P_D) = Q^{-1}(P_{FA})\Big(1 - \frac{\sigma_0}{\sigma_1}\Big) + \frac{\mu_1 - \mu_0}{\sigma_1}\quad\text{(binormal)},$$
+
+é constante ($= d$) só sob variâncias iguais. Ele põe pontos de operação de detectores quaisquer (inclusive a CNN1D) na escala de separabilidade do modelo gaussiano. Pontos com menos de 5 eventos numa cauda ($P_D \to 1$, $P_{FA} \to 0$) são descartados.
+
+### 4.3 Outros detectores de referência
+
+* **QDA**: razão de verossimilhança para gaussianas com $\mathbf{C}_1 \ne \mathbf{C}_0$, $T(\mathbf{x}) = -\tfrac12(\mathbf{x}-\mathbf{s}_1)^\top\mathbf{C}_1^{-1}(\mathbf{x}-\mathbf{s}_1) + \tfrac12(\mathbf{x}-\mathbf{s}_0)^\top\mathbf{C}_0^{-1}(\mathbf{x}-\mathbf{s}_0) - \tfrac12\ln\frac{|\mathbf{C}_1|}{|\mathbf{C}_0|}$, com cada $\mathbf{C}_k$ regularizada. No simplex, $(\mathbf{x}-\mathbf{s}_k)^\top\mathbf{1} = 0$ e a direção nula regularizada só soma uma constante a $T$. Custo: $M^2 + 2M = 675$ MACs.
+* **Logística**: $T = \mathbf{w}^\top\mathbf{x} + b$ por máxima verossimilhança dos rótulos, sem hipótese sobre $p(\mathbf{x}\mid\mathcal{H}_k)$; também $M$ MACs. Sob o modelo gaussiano de covariância comum, estima a mesma direção que o Fisher (teste `test_logistic_matches_fisher_on_gaussian_equal_covariance`).
+
+### 4.4 Protocolo no *holdout*
+
+O do notebook 01: em cada um dos 5 *folds*, ajuste no treino do *fold*, limiar escolhido na validação do *fold* (joelho do SP; *working points* pelo maior limiar que mantém o $P_D$ alvo: Tight 96 %, Medium 97,5 %, Loose 98,5 %), medida no *holdout*. Cada detector é comparado à CNN1D treinada nos mesmos dados pela diferença pareada por *fold* $\overline{\Delta SP} \pm \text{EP}$. Da CNN1D usam-se os resultados já exportados (SP no *holdout* do FP32, 8 bits e KKT; $P_D$/$P_{FA}$ da KKT); as previsões por evento entram na Etapa 2.
 
 ---
 

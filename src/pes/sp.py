@@ -47,3 +47,25 @@ def sp_train_test(
         "sp_train": sp_tr, "pd_train": pd_tr, "fa_train": fa_tr, "threshold": threshold,
         "sp_test": sp_te, "pd_test": pd_te, "fa_test": fa_te,
     }
+
+
+# ATLAS electron working points: target detection probability of each operating point
+WORKING_POINTS = {"Tight": 0.96, "Medium": 0.975, "Loose": 0.985}
+
+
+def threshold_at_pd(y_true: np.ndarray, scores: np.ndarray, pd_target: float) -> float:
+    """Highest threshold whose acceptance (score >= threshold) keeps at least ``pd_target`` of the signal.
+
+    With the n1 signal scores sorted, k = floor((1 - pd_target) n1) of them may fall below the
+    threshold, so it is the (k+1)-th smallest signal score.
+    """
+    s1 = np.sort(np.asarray(scores).ravel()[np.asarray(y_true).ravel() == 1])
+    k = int(np.floor((1.0 - pd_target) * len(s1) + 1e-9))
+    return float(s1[min(k, len(s1) - 1)])
+
+
+def roc_at_pfa(y_true: np.ndarray, scores: np.ndarray, pfa_grid: np.ndarray) -> np.ndarray:
+    """Empirical P_D at each P_FA of the grid: the best operating point with FA <= P_FA (staircase ROC)."""
+    fa, pd_, _ = roc_curve(np.asarray(y_true).ravel(), np.asarray(scores).ravel(), drop_intermediate=False)
+    idx = np.searchsorted(fa, np.asarray(pfa_grid, dtype=float), side="right") - 1
+    return pd_[np.clip(idx, 0, len(pd_) - 1)]

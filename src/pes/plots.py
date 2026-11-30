@@ -317,3 +317,139 @@ def plot_component_scores(projections: Dict[str, np.ndarray], score_labels: Dict
         _style_axis(ax)
     fig.suptitle(title, fontweight="bold", y=1.03)
     return _finish(fig, save_path, show)
+
+
+# ----------------------------------------------------------------------------- stage 3: detection
+def _pct_axis_pd(ax, lo: float = 0.85) -> None:
+    ax.set_ylim(lo * 100, 100.2)
+    ax.set_ylabel("$P_D$ [%]")
+
+
+def plot_roc_theory(panels: Dict[str, Dict[str, Tuple[np.ndarray, np.ndarray]]], pfa_grid: np.ndarray,
+                    theory_d: Dict[str, float], points: Optional[Dict[str, Dict[str, Tuple[np.ndarray, np.ndarray]]]] = None,
+                    title: str = "", pd_floor: float = 0.85, save_path: Optional[str] = None, show: bool = False) -> Optional[str]:
+    """Holdout ROC (mean +/- std over folds) per detector, the Gaussian ROC Q(Q^-1(P_FA) - d) and reference points.
+
+    ``panels`` maps a panel title to {detector: (mean P_D, std P_D) on ``pfa_grid``}; ``theory_d`` gives the
+    d of the dashed theoretical curve of each panel; ``points`` adds black markers {label: (P_FA, P_D)}.
+    """
+    set_academic_style()
+    fig, axes = plt.subplots(1, len(panels), figsize=(6.6 * len(panels), 4.8), sharey=True, squeeze=False)
+    markers = ["X", "P", "D"]
+    for ax, (panel, curves) in zip(axes[0], panels.items()):
+        for color, (name, (m, s)) in zip(SERIES_COLORS, curves.items()):
+            ax.plot(pfa_grid * 100, m * 100, color=color, linewidth=2, label=name)
+            ax.fill_between(pfa_grid * 100, (m - s) * 100, (m + s) * 100, color=color, alpha=0.15, linewidth=0)
+        if panel in theory_d:
+            d = theory_d[panel]
+            ax.plot(pfa_grid * 100, stats.norm.sf(stats.norm.isf(pfa_grid) - d) * 100, color=INK, linewidth=1.4,
+                    linestyle="--", label=f"Gaussiana, $d$ = {d:.2f}")
+        for marker, (label, (fa, pd_)) in zip(markers, (points or {}).get(panel, {}).items()):
+            ax.plot(np.asarray(fa) * 100, np.asarray(pd_) * 100, linestyle="none", marker=marker, markersize=8,
+                    color=INK, markeredgecolor="#ffffff", markeredgewidth=0.8, label=label)
+        ax.set_xscale("log")
+        ax.set_xlim(pfa_grid.min() * 100, pfa_grid.max() * 100)
+        _pct_axis_pd(ax, pd_floor)
+        ax.set_xlabel("$P_{FA}$ [%] (escala log)")
+        ax.set_title(panel, fontsize=11)
+        ax.legend(loc="lower right", frameon=False, fontsize=9)
+        _style_axis(ax)
+    fig.suptitle(title, fontweight="bold", y=1.02)
+    return _finish(fig, save_path, show)
+
+
+def plot_equivalent_d_curves(panels: Dict[str, Dict[str, np.ndarray]], pfa_grid: np.ndarray, theory_d: Dict[str, float],
+                             binormal: Optional[Dict[str, np.ndarray]] = None,
+                             points: Optional[Dict[str, Dict[str, Tuple[np.ndarray, np.ndarray]]]] = None,
+                             title: str = "", save_path: Optional[str] = None, show: bool = False) -> Optional[str]:
+    """d_eq = Q^-1(P_FA) - Q^-1(P_D) along the holdout ROC of each detector.
+
+    Constant (= d, dashed) for Gaussian classes with a common covariance; the dotted line is the binormal
+    model of the Fisher statistic (unequal variances make it a straight line in Q^-1(P_FA)).
+    """
+    set_academic_style()
+    fig, axes = plt.subplots(1, len(panels), figsize=(6.6 * len(panels), 4.6), sharey=True, squeeze=False)
+    markers = ["X", "P", "D"]
+    for ax, (panel, curves) in zip(axes[0], panels.items()):
+        for color, (name, deq) in zip(SERIES_COLORS, curves.items()):
+            ax.plot(pfa_grid * 100, deq, color=color, linewidth=2, label=name)
+        if panel in theory_d:
+            ax.axhline(theory_d[panel], color=INK, linestyle="--", linewidth=1.3, label=f"$d$ do modelo = {theory_d[panel]:.2f}")
+        if binormal and panel in binormal:
+            ax.plot(pfa_grid * 100, binormal[panel], color=INK_SECONDARY, linestyle=":", linewidth=1.6, label="binormal (Fisher)")
+        for marker, (label, (fa, deq)) in zip(markers, (points or {}).get(panel, {}).items()):
+            ax.plot(np.asarray(fa) * 100, deq, linestyle="none", marker=marker, markersize=8, color=INK,
+                    markeredgecolor="#ffffff", markeredgewidth=0.8, label=label)
+        ax.set_xscale("log")
+        ax.set_xlabel("$P_{FA}$ [%] (escala log)")
+        ax.set_title(panel, fontsize=11)
+        ax.legend(loc="best", frameon=False, fontsize=9)
+        _style_axis(ax)
+    axes[0, 0].set_ylabel("$d_{eq} = Q^{-1}(P_{FA}) - Q^{-1}(P_D)$")
+    fig.suptitle(title, fontweight="bold", y=1.02)
+    return _finish(fig, save_path, show)
+
+
+def plot_statistic_distributions(panels: Dict[str, Tuple[np.ndarray, np.ndarray, object]], title: str = "",
+                                 save_path: Optional[str] = None, show: bool = False) -> Optional[str]:
+    """Histogram of the detection statistic under H1 and H0 with the Gaussian N(mu_k, sigma_k^2) of each class.
+
+    ``panels`` maps a title to (y, scores, BinormalFit).
+    """
+    set_academic_style()
+    fig, axes = plt.subplots(1, len(panels), figsize=(6.4 * len(panels), 4.4), squeeze=False)
+    for ax, (panel, (y, s, fit)) in zip(axes[0], panels.items()):
+        y = np.asarray(y).ravel()
+        lo, hi = np.quantile(s, [0.001, 0.999])
+        bins = np.linspace(lo, hi, 90)
+        grid = np.linspace(lo, hi, 400)
+        top = 0.0
+        for cls, label, mu, sigma in [("electron", 1, fit.mu1, fit.sigma1), ("jet", 0, fit.mu0, fit.sigma0)]:
+            n, _, _ = ax.hist(s[y == label], bins=bins, density=True, histtype="step", linewidth=1.4,
+                              color=CLASS_COLORS[cls], label=CLASS_LABELS[cls])
+            top = max(top, float(np.max(n)))
+            ax.plot(grid, stats.norm.pdf(grid, mu, sigma), color=CLASS_COLORS[cls], linewidth=1.4, linestyle="--")
+        ax.set_yscale("log")
+        ax.set_ylim(top * 2e-3, top * 2.0)
+        ax.set_xlabel("Estatística de teste $T(\\mathbf{x})$")
+        ax.set_title(f"{panel}\n$\\sigma_0/\\sigma_1$ = {fit.slope:.2f}", fontsize=10.5)
+        _style_axis(ax)
+    axes[0, 0].set_ylabel("Densidade (log)")
+    handles = [plt.Line2D([], [], color=CLASS_COLORS[c], linewidth=1.6, label=CLASS_LABELS[c]) for c in ["electron", "jet"]]
+    handles.append(plt.Line2D([], [], color=INK, linewidth=1.4, linestyle="--", label="Gaussiana ajustada"))
+    fig.legend(handles=handles, loc="upper center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 1.02))
+    fig.suptitle(title, fontweight="bold", y=1.09)
+    return _finish(fig, save_path, show)
+
+
+def plot_detector_comparison(summary: pd.DataFrame, title: str, metric: str = "sp_holdout",
+                             xlabel: str = "SP no holdout [%] (limiar da validação; média ± desvio nos 5 folds)",
+                             save_path: Optional[str] = None, show: bool = False) -> Optional[str]:
+    """Dot plot of the holdout SP per detector, colored by family, with the MACs in the label.
+
+    ``summary`` needs the columns detector, family, n_macs, <metric>_mean and <metric>_std.
+    """
+    set_academic_style()
+    d = summary.sort_values(f"{metric}_mean").reset_index(drop=True)
+    families = list(dict.fromkeys(summary["family"]))
+    colors = dict(zip(families, SERIES_COLORS))
+    fig, ax = plt.subplots(figsize=(10, 0.55 * len(d) + 1.8))
+    m, s = d[f"{metric}_mean"] * 100, d[f"{metric}_std"].fillna(0) * 100
+    for fam in families:
+        sel = d["family"] == fam
+        ax.errorbar(m[sel], np.flatnonzero(sel), xerr=s[sel], fmt="o", color=colors[fam], markersize=8, ecolor=INK,
+                    elinewidth=1, capsize=3, label=fam)
+    lo, hi = float((m - s).min()), float((m + s).max())
+    pad = max(0.12 * (hi - lo), 0.05)
+    for yi, (mi, si) in enumerate(zip(m, s)):
+        ax.text(mi + si + 0.15 * pad, yi, f"{mi:.2f}", va="center", fontsize=8.5, color=INK)
+    labels = [f"{r.detector}  ({int(r.n_macs):,} MACs)".replace(",", ".") if pd.notna(r.n_macs) else r.detector
+              for r in d.itertuples()]
+    ax.set_yticks(range(len(d)), labels)
+    ax.set_xlim(lo - pad, min(hi + 2.5 * pad, 100.0) if hi < 100.0 else hi + pad)
+    ax.set_xlabel(xlabel)
+    _style_axis(ax)
+    ax.grid(False, axis="y")
+    ax.legend(loc="lower right", frameon=False)
+    fig.suptitle(title, fontweight="bold")
+    return _finish(fig, save_path, show)

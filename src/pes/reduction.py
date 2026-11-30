@@ -34,7 +34,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 
 from src.pes.covariance import class_means, null_space, pooled_covariance, sample_covariance, tikhonov
-from src.pes.detection import fit_fisher
+from src.pes.detection import fit_fisher, fit_logistic
 from src.pes.sp import sp_train_test
 
 
@@ -216,19 +216,15 @@ def evaluate_linear(
 def evaluate_logistic(
     Z_train: np.ndarray, y_train: np.ndarray, Z_eval: np.ndarray, y_eval: np.ndarray, C: float = 1e4, max_iter: int = 5000
 ) -> Dict[str, float]:
-    """Linear logistic regression fitted on (Z_train, y_train) and scored on (Z_eval, y_eval).
+    """Linear logistic regression (``detection.fit_logistic``) fitted on (Z_train, y_train) and scored on (Z_eval, y_eval).
 
     Also a linear detector (one MAC per input), but fitted by maximum likelihood of the labels instead
     of from the first two moments: it does not assume Gaussian classes with a common covariance, so
-    the gap to ``evaluate_linear`` measures what that assumption costs. The inputs are divided by one
-    global scale (direction unchanged; better conditioning). d2_train is NaN.
+    the gap to ``evaluate_linear`` measures what that assumption costs. d2_train is NaN.
     """
-    scale = float(np.asarray(Z_train).std()) or 1.0
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", ConvergenceWarning)
-        clf = LogisticRegression(C=C, max_iter=max_iter).fit(Z_train / scale, np.asarray(y_train).ravel())
-    s_tr, s_ev = clf.decision_function(Z_train / scale), clf.decision_function(Z_eval / scale)
-    return {"n_features": int(Z_train.shape[1]), "d2_train": np.nan, **_score_metrics(y_train, s_tr, y_eval, s_ev)}
+    det = fit_logistic(Z_train, y_train, C=C, max_iter=max_iter)
+    return {"n_features": int(Z_train.shape[1]), "d2_train": np.nan,
+            **_score_metrics(y_train, det.scores(Z_train), y_eval, det.scores(Z_eval))}
 
 
 CLASSIFIERS = {"Fisher": "fisher", "Logística": "logistic"}

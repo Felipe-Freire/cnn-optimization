@@ -77,6 +77,8 @@ class OptimizationArtifacts:
     seed: Optional[int]
     paired_cv: Optional[pd.DataFrame]
     evaluation_summary: Optional[pd.DataFrame]
+    cv_results: Optional[pd.DataFrame] = None
+    cnn_macs: Optional[int] = None
 
     @property
     def allocation_label(self) -> str:
@@ -117,11 +119,13 @@ def load_optimization_artifacts(
     w_bits = confirmation.get("w_bits") or kkt["integer_bits"]
     reference = (kkt.get("selection") or {}).get("reference_8bit") or {}
 
-    seed = None
+    seed, cnn_macs = None, None
     repro_path = os.path.join(base, "metadata", "reproducibility_metadata.json")
     if os.path.isfile(repro_path):
         with open(repro_path, encoding="utf-8") as f:
-            seed = json.load(f).get("seed")
+            repro = json.load(f)
+        seed = repro.get("seed")
+        cnn_macs = _cnn_macs(repro)
 
     return OptimizationArtifacts(
         source_dir=base,
@@ -135,4 +139,15 @@ def load_optimization_artifacts(
         seed=seed,
         paired_cv=_read_csv(os.path.join(base, "metadata", "paired_cv_comparison.csv")),
         evaluation_summary=_read_csv(os.path.join(base, "evaluation", "region_evaluation_summary.csv")),
+        cv_results=_read_csv(os.path.join(base, "metadata", "cross_validation_results.csv")),
+        cnn_macs=cnn_macs,
     )
+
+
+def _cnn_macs(repro: Dict[str, Any]) -> Optional[int]:
+    """MACs of the CNN layers (operation_count of conv1d_1, dense_1 and output_dense in the qtools profile)."""
+    try:
+        layers = repro["extra_config"]["hardware_fp32"]["qtools_vu13p_detailed"]["qtools_profile"]["layers"]
+        return int(sum(layers[name]["operation_count"] for name in LAYER_ORDER))
+    except (KeyError, TypeError):
+        return None
