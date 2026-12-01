@@ -1,0 +1,504 @@
+{
+  "continuous_bits": {
+    "conv1d_1": 8.0,
+    "dense_1": 8.0,
+    "output_dense": 8.0
+  },
+  "integer_bits": {
+    "conv1d_1": 8,
+    "dense_1": 8,
+    "output_dense": 8
+  },
+  "activation_bits": {
+    "conv1d_1": 8,
+    "dense_1": 8
+  },
+  "activation_input_bits": {
+    "conv1d_1": 8,
+    "dense_1": 8,
+    "output_dense": 8
+  },
+  "shadow_prices": {
+    "DSP": 0.0,
+    "LUT": 0.008670314384610947,
+    "FF": 0.0,
+    "BRAM_bits": 0.0
+  },
+  "g_continuous": {
+    "DSP": -1.0,
+    "LUT": 3.6808628015028155e-07,
+    "FF": -0.9117708057150917,
+    "BRAM_bits": -0.9813988095238095
+  },
+  "stationarity_residual": 8.673617379884035e-19,
+  "complementary_slackness": 3.1914237695649214e-09,
+  "dual_iterations": 39,
+  "dual_converged": true,
+  "dual_bound": 0.0037136842421122782,
+  "omega_continuous": 0.003713681050688509,
+  "omega_integer": 0.005541579454712675,
+  "duality_gap": 0.0018278952126003969,
+  "integer_resources": {
+    "DSP": 0.0,
+    "LUT": 7436.260308917516,
+    "FF": 1983.949601001052,
+    "BRAM_bits": 18432.0
+  },
+  "input_bits": 8,
+  "vu13p_instance_budget": {
+    "DSP": 102.4,
+    "LUT": 15035.320525521418,
+    "FF": 28387.33007483768,
+    "BRAM_bits": 990904.3200000001
+  },
+  "selection": {
+    "sp_tolerance": 0.001,
+    "sp_target": 0.9640248725763443,
+    "reference_8bit": {
+      "w_bits": {
+        "conv1d_1": 8,
+        "dense_1": 8,
+        "output_dense": 8
+      },
+      "weight_integer_bits": {
+        "conv1d_1": 0,
+        "dense_1": 0,
+        "output_dense": 0
+      },
+      "sp_val": 0.9650248725763443,
+      "resources": {
+        "DSP": 0.0,
+        "LUT": 57112.58396517193,
+        "FF": 20935.060162606842,
+        "BRAM_bits": 18432.0
+      }
+    },
+    "chosen_budget_lut": 8732.52978213685,
+    "chosen_iteration": 2,
+    "candidates": [
+      {
+        "w_bits": {
+          "conv1d_1": 8,
+          "dense_1": 8,
+          "output_dense": 8
+        },
+        "weight_integer_bits": {
+          "conv1d_1": 0,
+          "dense_1": 0,
+          "output_dense": 0
+        },
+        "sp_val": 0.9650248725763443,
+        "resources": {
+          "DSP": 0.0,
+          "LUT": 57112.58396517193,
+          "FF": 20935.060162606842,
+          "BRAM_bits": 18432.0
+        }
+      },
+      {
+        "w_bits": {
+          "conv1d_1": 3,
+          "dense_1": 2,
+          "output_dense": 7
+        },
+        "weight_integer_bits": {
+          "conv1d_1": 0,
+          "dense_1": 0,
+          "output_dense": 0
+        },
+        "sp_val": 0.9650066296228956,
+        "resources": {
+          "DSP": 0.0,
+          "LUT": 11196.708419222472,
+          "FF": 3325.9559175463987,
+          "BRAM_bits": 18432.0
+        }
+      },
+      {
+        "w_bits": {
+          "conv1d_1": 2,
+          "dense_1": 2,
+          "output_dense": 8
+        },
+        "weight_integer_bits": {
+          "conv1d_1": 0,
+          "dense_1": 0,
+          "output_dense": 0
+        },
+        "sp_val": 0.9649651645168595,
+        "resources": {
+          "DSP": 0.0,
+          "LUT": 8362.498424266481,
+          "FF": 2356.9835903934445,
+          "BRAM_bits": 18432.0
+        }
+      }
+    ]
+  },
+  "primal_dual_history": [
+    {
+      "iteration": 1,
+      "sp_val": 0.9650066296228956,
+      "sp_loss": 0.03499337037710437,
+      "lagrangian_cost": 0.0024710381105391486,
+      "w_bits": {
+        "conv1d_1": 3,
+        "dense_1": 2,
+        "output_dense": 7
+      },
+      "a_bits": {
+        "conv1d_1": 8,
+        "dense_1": 8
+      },
+      "resources": {
+        "DSP": 0.0,
+        "LUT": 11196.708419222472,
+        "FF": 3325.9559175463987,
+        "BRAM_bits": 18432.0
+      },
+      "g_raw": {
+        "DSP": -102.4,
+        "LUT": 730.3015373252783,
+        "FF": -25061.37415729128,
+        "BRAM_bits": -972472.3200000001
+      },
+      "g_val": {
+        "DSP": -1.0,
+        "LUT": 2.9418535740788343e-07,
+        "FF": -0.8876946183720728,
+        "BRAM_bits": -0.9813988095238095
+      },
+      "mu": {
+        "DSP": 0.0,
+        "LUT": 0.005595214226455494,
+        "FF": 0.0,
+        "BRAM_bits": 0.0
+      },
+      "kkt_diagnostics": {
+        "converged": false,
+        "sp_converged": false,
+        "sp_change": 1.0,
+        "stationary": true,
+        "stationarity_residual": 4.336808689942018e-19,
+        "primal_feasible": true,
+        "dual_feasible": true,
+        "complementary_slackness": true,
+        "slackness_products": {
+          "DSP": 0.0,
+          "LUT": 1.6460300969834836e-09,
+          "FF": 0.0,
+          "BRAM_bits": 0.0
+        },
+        "post_qat_fits_instance": true
+      },
+      "budget_lut": 10466.406881897194,
+      "dual_bound": 0.0024710381105391486,
+      "omega_integer": 0.004565068069773304,
+      "duality_gap": 0.002094029959234155,
+      "fits_instance": true
+    },
+    {
+      "iteration": 2,
+      "sp_val": 0.9649651645168595,
+      "sp_loss": 0.03503483548314046,
+      "lagrangian_cost": 0.0037136842421122782,
+      "w_bits": {
+        "conv1d_1": 2,
+        "dense_1": 2,
+        "output_dense": 8
+      },
+      "a_bits": {
+        "conv1d_1": 8,
+        "dense_1": 8
+      },
+      "resources": {
+        "DSP": 0.0,
+        "LUT": 8362.498424266481,
+        "FF": 2356.9835903934445,
+        "BRAM_bits": 18432.0
+      },
+      "g_raw": {
+        "DSP": -102.4,
+        "LUT": -370.0313578703681,
+        "FF": -26030.346484444235,
+        "BRAM_bits": -972472.3200000001
+      },
+      "g_val": {
+        "DSP": -1.0,
+        "LUT": 3.6808628015028155e-07,
+        "FF": -0.9117708057150917,
+        "BRAM_bits": -0.9813988095238095
+      },
+      "mu": {
+        "DSP": 0.0,
+        "LUT": 0.008670314384610947,
+        "FF": 0.0,
+        "BRAM_bits": 0.0
+      },
+      "kkt_diagnostics": {
+        "converged": false,
+        "sp_converged": false,
+        "sp_change": 1.0,
+        "stationary": true,
+        "stationarity_residual": 8.673617379884035e-19,
+        "primal_feasible": true,
+        "dual_feasible": true,
+        "complementary_slackness": true,
+        "slackness_products": {
+          "DSP": 0.0,
+          "LUT": 3.1914237695649214e-09,
+          "FF": 0.0,
+          "BRAM_bits": 0.0
+        },
+        "post_qat_fits_instance": true
+      },
+      "budget_lut": 8732.52978213685,
+      "dual_bound": 0.0037136842421122782,
+      "omega_integer": 0.005541579454712675,
+      "duality_gap": 0.0018278952126003969,
+      "fits_instance": true
+    },
+    {
+      "iteration": 3,
+      "sp_val": 0.9649651645168595,
+      "sp_loss": 0.03503483548314046,
+      "lagrangian_cost": 0.004594449767684805,
+      "w_bits": {
+        "conv1d_1": 2,
+        "dense_1": 2,
+        "output_dense": 8
+      },
+      "a_bits": {
+        "conv1d_1": 8,
+        "dense_1": 8
+      },
+      "resources": {
+        "DSP": 0.0,
+        "LUT": 8362.498424266481,
+        "FF": 2356.9835903934445,
+        "BRAM_bits": 18432.0
+      },
+      "g_raw": {
+        "DSP": -102.4,
+        "LUT": 386.0179534847466,
+        "FF": -26030.346484444235,
+        "BRAM_bits": -972472.3200000001
+      },
+      "g_val": {
+        "DSP": -1.0,
+        "LUT": 3.490034939379605e-07,
+        "FF": -0.9224698335768908,
+        "BRAM_bits": -0.9813988095238095
+      },
+      "mu": {
+        "DSP": 0.0,
+        "LUT": 0.010814963998362355,
+        "FF": 0.0,
+        "BRAM_bits": 0.0
+      },
+      "kkt_diagnostics": {
+        "converged": true,
+        "sp_converged": true,
+        "sp_change": 2.0732553018043554e-05,
+        "stationary": true,
+        "stationarity_residual": 8.673617379884035e-19,
+        "primal_feasible": true,
+        "dual_feasible": true,
+        "complementary_slackness": true,
+        "slackness_products": {
+          "DSP": 0.0,
+          "LUT": 3.774460222241717e-09,
+          "FF": 0.0,
+          "BRAM_bits": 0.0
+        },
+        "post_qat_fits_instance": true
+      },
+      "budget_lut": 7976.480470781735,
+      "dual_bound": 0.004594449767684805,
+      "omega_integer": 0.005541579454712675,
+      "duality_gap": 0.00094712968702787,
+      "fits_instance": true
+    },
+    {
+      "iteration": 4,
+      "sp_val": 0.9649651645168595,
+      "sp_loss": 0.03503483548314046,
+      "lagrangian_cost": 0.005109808861282462,
+      "w_bits": {
+        "conv1d_1": 2,
+        "dense_1": 2,
+        "output_dense": 8
+      },
+      "a_bits": {
+        "conv1d_1": 8,
+        "dense_1": 8
+      },
+      "resources": {
+        "DSP": 0.0,
+        "LUT": 8362.498424266481,
+        "FF": 2356.9835903934445,
+        "BRAM_bits": 18432.0
+      },
+      "g_raw": {
+        "DSP": -102.4,
+        "LUT": 739.1297783710461,
+        "FF": -26030.346484444235,
+        "BRAM_bits": -972472.3200000001
+      },
+      "g_val": {
+        "DSP": -1.0,
+        "LUT": 4.0066668587773746e-07,
+        "FF": -0.9274667936290535,
+        "BRAM_bits": -0.9813988095238095
+      },
+      "mu": {
+        "DSP": 0.0,
+        "LUT": 0.01195531900395156,
+        "FF": 0.0,
+        "BRAM_bits": 0.0
+      },
+      "kkt_diagnostics": {
+        "converged": true,
+        "sp_converged": true,
+        "sp_change": 0.0,
+        "stationary": true,
+        "stationarity_residual": 8.673617379884035e-19,
+        "primal_feasible": true,
+        "dual_feasible": true,
+        "complementary_slackness": true,
+        "slackness_products": {
+          "DSP": 0.0,
+          "LUT": 4.790098043924405e-09,
+          "FF": 0.0,
+          "BRAM_bits": 0.0
+        },
+        "post_qat_fits_instance": true
+      },
+      "budget_lut": 7623.368645895435,
+      "dual_bound": 0.005109808861282462,
+      "omega_integer": 0.005541579454712675,
+      "duality_gap": 0.0004317705934302127,
+      "fits_instance": true
+    },
+    {
+      "iteration": 5,
+      "sp_val": 0.9649651645168595,
+      "sp_loss": 0.03503483548314046,
+      "lagrangian_cost": 0.005387065559481905,
+      "w_bits": {
+        "conv1d_1": 2,
+        "dense_1": 2,
+        "output_dense": 8
+      },
+      "a_bits": {
+        "conv1d_1": 8,
+        "dense_1": 8
+      },
+      "resources": {
+        "DSP": 0.0,
+        "LUT": 8362.498424266481,
+        "FF": 2356.9835903934445,
+        "BRAM_bits": 18432.0
+      },
+      "g_raw": {
+        "DSP": -102.4,
+        "LUT": 909.779723643177,
+        "FF": -26030.346484444235,
+        "BRAM_bits": -972472.3200000001
+      },
+      "g_val": {
+        "DSP": -1.0,
+        "LUT": 4.27007616526226e-07,
+        "FF": -0.9298816971058794,
+        "BRAM_bits": -0.9813988095238095
+      },
+      "mu": {
+        "DSP": 0.0,
+        "LUT": 0.012539267177172683,
+        "FF": 0.0,
+        "BRAM_bits": 0.0
+      },
+      "kkt_diagnostics": {
+        "converged": true,
+        "sp_converged": true,
+        "sp_change": 0.0,
+        "stationary": true,
+        "stationarity_residual": 1.734723475976807e-18,
+        "primal_feasible": true,
+        "dual_feasible": true,
+        "complementary_slackness": true,
+        "slackness_products": {
+          "DSP": 0.0,
+          "LUT": 5.354362590310045e-09,
+          "FF": 0.0,
+          "BRAM_bits": 0.0
+        },
+        "post_qat_fits_instance": true
+      },
+      "budget_lut": 7452.718700623304,
+      "dual_bound": 0.005387065559481905,
+      "omega_integer": 0.005541579454712675,
+      "duality_gap": 0.00015451389523076994,
+      "fits_instance": true
+    }
+  ],
+  "final_multipliers_mu": {
+    "DSP": 0.0,
+    "LUT": 0.008670314384610947,
+    "FF": 0.0,
+    "BRAM_bits": 0.0
+  },
+  "kkt_stopping_diagnostics": {
+    "converged": true,
+    "sp_converged": true,
+    "sp_change": 0.0,
+    "stationary": true,
+    "stationarity_residual": 1.734723475976807e-18,
+    "primal_feasible": true,
+    "dual_feasible": true,
+    "complementary_slackness": true,
+    "slackness_products": {
+      "DSP": 0.0,
+      "LUT": 5.354362590310045e-09,
+      "FF": 0.0,
+      "BRAM_bits": 0.0
+    },
+    "post_qat_fits_instance": true
+  },
+  "weight_integer_bits": {
+    "conv1d_1": 0,
+    "dense_1": 0,
+    "output_dense": 1
+  },
+  "qat": {
+    "learning_rate": 0.0003,
+    "max_loss_ratio": 1.2,
+    "weight_range": "per layer from the warm-start FP32 (src.models.weight_integer_bits)"
+  },
+  "cv_confirmation": {
+    "w_bits": {
+      "conv1d_1": 8,
+      "dense_1": 8,
+      "output_dense": 8
+    },
+    "paired_diff_vs_u8": {
+      "mean": 0.0,
+      "std": 0.0,
+      "se": 0.0,
+      "n": 5
+    },
+    "paired_diff_vs_fp32": {
+      "mean": 0.0010964573016360557,
+      "std": 0.0011254523321714623,
+      "se": 0.0005033175840342126,
+      "n": 5
+    },
+    "paired_diff_holdout_vs_u8": {
+      "mean": 0.0,
+      "std": 0.0,
+      "se": 0.0,
+      "n": 5
+    },
+    "candidates_tested": []
+  }
+}

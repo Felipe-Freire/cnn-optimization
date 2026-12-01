@@ -1,0 +1,82 @@
+{
+  "d_model": {
+    "v1 nativa": 3.598275566079637,
+    "v1 normalizada sobre 100 an\u00e9is": 3.8794408734747323
+  },
+  "sp_holdout_mean": {
+    "Fisher | v1 nativa": 0.9661679377037784,
+    "Log\u00edstica | v1 nativa": 0.9821029259261109,
+    "QDA | v1 nativa": 0.9597342066052436,
+    "Fisher | v1 normalizada sobre 100 an\u00e9is": 0.9740442538293278,
+    "Log\u00edstica | v1 normalizada sobre 100 an\u00e9is": 0.9795315147222713,
+    "QDA | v1 normalizada sobre 100 an\u00e9is": 0.9588465757476659,
+    "CNN1D FP32": 0.9687435439157615,
+    "CNN1D 8 bits": 0.9671800487407414,
+    "CNN1D KKT 8-8-8": 0.9671800487407414
+  },
+  "best_linear_per_input": {
+    "v1 nativa": "Log\u00edstica",
+    "v1 normalizada sobre 100 an\u00e9is": "Log\u00edstica"
+  },
+  "nonlinear_gain_sp_pp": {
+    "v1 nativa": -1.3359382010349474,
+    "v1 normalizada sobre 100 an\u00e9is": -1.078797080650984
+  },
+  "quantization_retention_sp_pp": -0.15634951750200798,
+  "paired_detector_minus_cnn_fp32_pp": {
+    "Fisher | v1 nativa": {
+      "mean": -0.25756062119830725,
+      "se": 0.19696567499919143
+    },
+    "Fisher | v1 normalizada sobre 100 an\u00e9is": {
+      "mean": 0.5300709913566326,
+      "se": 0.22402814950145206
+    },
+    "Log\u00edstica | v1 nativa": {
+      "mean": 1.3359382010349474,
+      "se": 0.21515793979923103
+    },
+    "Log\u00edstica | v1 normalizada sobre 100 an\u00e9is": {
+      "mean": 1.0787970806509883,
+      "se": 0.3260897416620007
+    },
+    "QDA | v1 nativa": {
+      "mean": -0.9009337310517941,
+      "se": 0.15257779808666147
+    },
+    "QDA | v1 normalizada sobre 100 an\u00e9is": {
+      "mean": -0.989696816809551,
+      "se": 0.17892051015787555
+    }
+  },
+  "fisher_sigma0_over_sigma1": {
+    "v1 nativa": 2.8284538807632225,
+    "v1 normalizada sobre 100 an\u00e9is": 2.6187253005650057
+  },
+  "fa_working_points_pct": {
+    "Tight": {
+      "Fisher | v1 nativa": 3.0043,
+      "Fisher | v1 normalizada sobre 100 an\u00e9is": 2.289,
+      "Log\u00edstica | v1 nativa": 1.4306,
+      "Log\u00edstica | v1 normalizada sobre 100 an\u00e9is": 1.2303,
+      "QDA | v1 nativa": 4.1202,
+      "QDA | v1 normalizada sobre 100 an\u00e9is": 4.1202
+    },
+    "Medium": {
+      "Fisher | v1 nativa": 4.4063,
+      "Fisher | v1 normalizada sobre 100 an\u00e9is": 3.0043,
+      "Log\u00edstica | v1 nativa": 1.9742,
+      "Log\u00edstica | v1 normalizada sobre 100 an\u00e9is": 1.8026,
+      "QDA | v1 nativa": 5.3791,
+      "QDA | v1 normalizada sobre 100 an\u00e9is": 5.8083
+    },
+    "Loose": {
+      "Fisher | v1 nativa": 5.2647,
+      "Fisher | v1 normalizada sobre 100 an\u00e9is": 3.9771,
+      "Log\u00edstica | v1 nativa": 2.4607,
+      "Log\u00edstica | v1 normalizada sobre 100 an\u00e9is": 2.1459,
+      "QDA | v1 nativa": 7.9256,
+      "QDA | v1 normalizada sobre 100 an\u00e9is": 8.269
+    }
+  }
+}
