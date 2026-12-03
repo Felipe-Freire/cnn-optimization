@@ -55,6 +55,7 @@ DEVICE = select_device()
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+from IPython.display import display
 import tensorflow as tf
 import tf_keras as keras
 import qkeras
@@ -128,9 +129,9 @@ cells.append(nbf.v4.new_code_cell(r"""# ========================================
 EXPORT_DIR = os.path.join(repo_root, "results")
 DATASET_PREFIX = "mc21_13p6TeV.Zee.JF17.2sigma.5M"
 MODEL_NAME = "QCNN1D_KKT"
-IET = 5
-IETA = 0
-VERSION = 2        # 0 (100 anéis), 1 (50 anéis), ou 2 (25 anéis)
+IET = int(os.environ.get("RINGER_IET", 5))
+IETA = int(os.environ.get("RINGER_IETA", 0))
+VERSION = int(os.environ.get("RINGER_VERSION", 2))        # 0 (100 anéis), 1 (50 anéis), ou 2 (25 anéis)
 N_SPLITS = 5       # Folds para validação cruzada
 EPOCHS_CV = 25     # Épocas por fold com Warm-Start e ReduceLROnPlateau
 # QAT a partir do FP32: taxa menor que a do treino FP32, faixa de cada quantizador de pesos ajustada
@@ -149,7 +150,7 @@ ACT_BITS = {"conv1d_1": 8, "dense_1": 8}
 SP_TOLERANCE = 1e-3
 MAX_BUDGET_STEPS = 8      # passos da bisseção no orçamento de LUT
 BUDGET_REL_TOL = 0.03     # para quando o intervalo de orçamento fica abaixo de 3 %
-INSTANCE_FRACTION = 0.01  # teto: 1 % de cada recurso da VU13P
+INSTANCE_FRACTION = float(os.environ.get("RINGER_VU13P_FRACTION", 0.01))  # teto por recurso da VU13P (padrão 1 %)
 
 cfg_versao = CONFIG_VERSOES[VERSION]
 input_dim = cfg_versao["input_dim"]
@@ -168,7 +169,7 @@ df_vu13p = pd.DataFrame([
     {
         "Recurso FPGA (VU13P)": k,
         "Capacidade Total Chip (Tabela 15)": f"{VU13P_LIMITS[k]:,.0f}",
-        "1 % do Chip": f"{INSTANCE_FRACTION * VU13P_LIMITS[k]:,.0f}",
+        f"{INSTANCE_FRACTION * 100:.1f} % do Chip": f"{INSTANCE_FRACTION * VU13P_LIMITS[k]:,.0f}",
         "Margem do Modelo de Custo": f"{COST_MODEL.margins.get(k, 0.0) * 100:.1f} %",
         "Orçamento da Instância (B_j)": f"{VU13P_INSTANCE_BUDGET[k]:,.0f}",
     }
@@ -389,7 +390,7 @@ for t_step in range(1, MAX_BUDGET_STEPS + 1):
     keeps_sp = sp_t >= SP_TARGET
     accepted_t = keeps_sp and fits_instance(res_t)
     if accepted_t:
-        accepted.append(cand)
+        accepted.append({**cand, "kkt_solution": kkt_sol, "budget_lut": budget_lut, "iteration": t_step})
         lut_high = budget_lut
         if best is None or res_t["LUT"] < best["resources"]["LUT"]:
             best = {**cand, "kkt_solution": kkt_sol, "budget_lut": budget_lut, "iteration": t_step}
@@ -408,8 +409,8 @@ for t_step in range(1, MAX_BUDGET_STEPS + 1):
 
 if best is None:
     feasible = [c for c in evaluated.values() if fits_instance(c["resources"])]
-    best = max(feasible, key=lambda c: c["sp_val"])
-    best = {**best, "kkt_solution": {}, "budget_lut": None, "iteration": None}
+    best = max(feasible, key=lambda c: c["sp_val"]) if feasible else min(evaluated.values(), key=lambda c: c["resources"]["LUT"])
+    best = {**best, "kkt_solution": best.get("kkt_solution", {}), "budget_lut": best.get("budget_lut"), "iteration": best.get("iteration")}
     print("Nenhum candidato manteve o SP; usando o de maior SP dentro do teto.")
 
 kkt_weights_bits = dict(best["w_bits"])
@@ -426,6 +427,20 @@ kkt_result = {
     "activation_bits": kkt_act_bits,
     "input_bits": INPUT_BITS,
     "vu13p_instance_budget": VU13P_INSTANCE_BUDGET,
+    "instance_fraction": float(INSTANCE_FRACTION),
+    "hessian_traces": {k: float(v) for k, v in traces.items()},
+    "c_coeffs": {k: float(v) for k, v in c_coeffs.items()},
+    "lut_base_2bit": float(cost_fn({name: 2 for name in layer_names}, ACT_BITS)["LUT"]),
+    "layer_lut_curves": {
+        name: {
+            str(b): float(
+                cost_fn({**{n: 2 for n in layer_names}, name: b}, ACT_BITS)["LUT"]
+                - cost_fn({n: 2 for n in layer_names}, ACT_BITS)["LUT"]
+            )
+            for b in range(2, 9)
+        }
+        for name in layer_names
+    },
     "selection": {
         "sp_tolerance": SP_TOLERANCE,
         "sp_target": SP_TARGET,
@@ -438,6 +453,7 @@ kkt_result = {
     "final_multipliers_mu": best["kkt_solution"].get("shadow_prices", kkt_optimizer.mu),
     "kkt_stopping_diagnostics": kkt_optimizer.history[-1]["kkt_diagnostics"],
 }
+kkt_result.setdefault("continuous_bits", {name: float(kkt_weights_bits[name]) for name in layer_names})
 
 # Visualização 2: Trajetória Primal-Dual KKT e Preços de Sombra (μ_j)
 plot_primal_dual_kkt_evolution(
@@ -475,7 +491,12 @@ for fold_idx, (tr_idx, val_idx) in enumerate(fold_splits, start=1):
     )
     fold_refs[fold_idx] = {
         "fp32": {"model": fp32_f, "eval": evaluate_model(fp32_f, X_val_f, y_val_f, X_holdout, y_holdout)},
-        "u8": {"model": u8_f, "eval": evaluate_model(u8_f, X_val_f, y_val_f, X_holdout, y_holdout)},
+        "u8": {
+            "model": u8_f,
+            "best_epoch": cb_u8_f.best_epoch + 1,
+            "history": hist_u8_f,
+            "eval": evaluate_model(u8_f, X_val_f, y_val_f, X_holdout, y_holdout),
+        },
     }
     print(
         f"  [Fold {fold_idx}] SP_val FP32 = {fold_refs[fold_idx]['fp32']['eval']['sp_val']*100:.2f}% | "
@@ -529,12 +550,25 @@ for cand in cv_candidates:
 
 if kkt_runs is None:
     print("Nenhuma alocação mista manteve o SP em CV pareada: fica o 8 bits uniforme.")
-    kkt_runs = [{"fold": k, "model": fold_refs[k]["u8"]["model"], "best_epoch": None, "history": {},
-                 "y_val": y_dev[fold_splits[k - 1][1]], "eval": fold_refs[k]["u8"]["eval"]} for k in fold_refs]
+    kkt_runs = [{
+        "fold": k,
+        "model": fold_refs[k]["u8"]["model"],
+        "best_epoch": fold_refs[k]["u8"]["best_epoch"],
+        "history": fold_refs[k]["u8"]["history"],
+        "y_val": y_dev[fold_splits[k - 1][1]],
+        "eval": fold_refs[k]["u8"]["eval"],
+    } for k in fold_refs]
     chosen_cand = evaluated[tuple(w_8bit[n] for n in layer_names)]
     cv_decision = {"w_bits": w_8bit, "paired_diff_vs_u8": paired_difference(sp_list(kkt_runs), sp_list(u8_runs))}
 
 kkt_weights_bits = dict(chosen_cand["w_bits"])
+if chosen_cand.get("kkt_solution"):
+    kkt_result.update(chosen_cand["kkt_solution"])
+    kkt_result["final_multipliers_mu"] = chosen_cand["kkt_solution"].get("shadow_prices", kkt_optimizer.mu)
+    kkt_result["selection"]["chosen_budget_lut"] = chosen_cand.get("budget_lut")
+    kkt_result["selection"]["chosen_iteration"] = chosen_cand.get("iteration")
+else:
+    kkt_result["continuous_bits"] = {name: float(kkt_weights_bits[name]) for name in layer_names}
 diff_kkt_u8 = paired_difference(sp_list(kkt_runs), sp_list(u8_runs))
 diff_kkt_fp32 = paired_difference(sp_list(kkt_runs), sp_list(fp32_runs))
 diff_ho_kkt_u8 = paired_difference(sp_list(kkt_runs, "sp_test"), sp_list(u8_runs, "sp_test"))
@@ -839,6 +873,10 @@ for root, dirs, files in os.walk(exporter.base_dir):
 """))
 
 nb["cells"] = cells
+nb["metadata"] = {
+    "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+    "language_info": {"name": "python"},
+}
 notebook_path = "notebooks/01_quantized_cnn1d_optimization.ipynb"
 with open(notebook_path, "w", encoding="utf-8") as f:
     nbf.write(nb, f)

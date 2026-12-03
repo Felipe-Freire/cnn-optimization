@@ -12,7 +12,7 @@
     "QDA | v1 normalizada sobre 100 an\u00e9is": 0.9787603251035693,
     "CNN1D FP32": 0.9882502905453237,
     "CNN1D 8 bits": 0.988328391250102,
-    "CNN1D KKT 8-8-8": 0.988328391250102
+    "CNN1D KKT 3-3-8": 0.9882239564493721
   },
   "best_linear_per_input": {
     "v1 nativa": "Log\u00edstica",
@@ -22,7 +22,7 @@
     "v1 nativa": -0.1284476273551105,
     "v1 normalizada sobre 100 an\u00e9is": -0.23218439099677024
   },
-  "quantization_retention_sp_pp": 0.007810070477831665,
+  "quantization_retention_sp_pp": -0.0026334095951541237,
   "paired_detector_minus_cnn_fp32_pp": {
     "Fisher | v1 nativa": {
       "mean": -0.17094107846876705,

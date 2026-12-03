@@ -14,6 +14,7 @@ import tensorflow as tf
 import tf_keras as keras
 
 from src.hardware import VU13P_LIMITS, compute_model_hardware_costs
+from src.metrics import CONFIG_VERSOES
 from src.models import build_compact_qcnn1d
 
 
@@ -159,6 +160,9 @@ class ArtifactExporter:
             or chip_limits
         )
         cont_bits = kkt_result.get("continuous_bits", {})
+        cfg = CONFIG_VERSOES.get(self.version, CONFIG_VERSOES[2])
+        input_bits = kkt_result.get("input_bits")
+        weight_int_bits = kkt_result.get("weight_integer_bits")
 
         # If hardware_qkeras_kkt breakdown lacks QTools fields, compute live from saved bit allocation
         breakdown = hw_kkt.get("breakdown", [])
@@ -171,24 +175,43 @@ class ArtifactExporter:
                 prev["layer_name"]: nxt["b_a"] for prev, nxt in zip(breakdown[:-1], breakdown[1:])
             }
             rings_struct = extra_config.get("rings_structure", {})
-            in_dim = sum(rings_struct.values()) if rings_struct else (25 if self.version == 2 else (50 if self.version == 1 else 100))
+            in_dim = sum(rings_struct.values()) if rings_struct else cfg["input_dim"]
             qmodel_tmp = build_compact_qcnn1d(
                 input_dim=in_dim,
+                num_filters=cfg["filters"],
+                kernel_size=cfg["kernel"],
+                dense_units=cfg["dense_units"],
                 weights_bits=w_bits,
                 act_bits=a_bits,
+                input_bits=input_bits,
+                weight_integer_bits=weight_int_bits,
             )
             hw_kkt = compute_model_hardware_costs(
-                qmodel_tmp, weights_bits=w_bits, act_bits=a_bits, input_dim=in_dim
+                qmodel_tmp,
+                weights_bits=w_bits,
+                act_bits=a_bits,
+                input_dim=in_dim,
+                input_bits=input_bits or 8,
             )
             breakdown = hw_kkt.get("breakdown", [])
 
         if hw_fp32 and "total_energy_pj" not in hw_fp32:
             rings_struct = extra_config.get("rings_structure", {})
-            in_dim = sum(rings_struct.values()) if rings_struct else (25 if self.version == 2 else (50 if self.version == 1 else 100))
+            in_dim = sum(rings_struct.values()) if rings_struct else cfg["input_dim"]
             w_8b = {"conv1d_1": 8, "dense_1": 8, "output_dense": 8}
             a_8b = {"conv1d_1": 8, "dense_1": 8}
-            qmodel_8b = build_compact_qcnn1d(input_dim=in_dim, weights_bits=w_8b, act_bits=a_8b)
-            hw_fp32 = compute_model_hardware_costs(qmodel_8b, weights_bits=w_8b, act_bits=a_8b, input_dim=in_dim)
+            qmodel_8b = build_compact_qcnn1d(
+                input_dim=in_dim,
+                num_filters=cfg["filters"],
+                kernel_size=cfg["kernel"],
+                dense_units=cfg["dense_units"],
+                weights_bits=w_8b,
+                act_bits=a_8b,
+                input_bits=input_bits,
+            )
+            hw_fp32 = compute_model_hardware_costs(
+                qmodel_8b, weights_bits=w_8b, act_bits=a_8b, input_dim=in_dim, input_bits=input_bits or 8
+            )
 
         # 1. Layer Breakdown CSV (metadata/vu13p_qtools_layer_breakdown.csv)
         if breakdown:
@@ -368,7 +391,14 @@ class ArtifactExporter:
 
             if cv_df is not None and not cv_df.empty and "model_path" in cv_df and w_bits:
                 qmodel_eval = build_compact_qcnn1d(
-                    input_dim=in_dim, weights_bits=w_bits, act_bits=a_bits
+                    input_dim=in_dim,
+                    num_filters=cfg["filters"],
+                    kernel_size=cfg["kernel"],
+                    dense_units=cfg["dense_units"],
+                    weights_bits=w_bits,
+                    act_bits=a_bits,
+                    input_bits=input_bits,
+                    weight_integer_bits=weight_int_bits,
                 )
                 for _, cv_row in cv_df.iterrows():
                     m_file = os.path.join(self.saved_models_dir, str(cv_row["model_path"]))

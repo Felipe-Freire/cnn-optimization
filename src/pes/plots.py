@@ -36,8 +36,7 @@ def _finish(fig, save_path: Optional[str], show: bool) -> Optional[str]:
         fig.savefig(save_path, dpi=DPI, bbox_inches="tight")
     if show:
         plt.show()
-    else:
-        plt.close(fig)
+    plt.close(fig)
     return save_path
 
 
@@ -174,8 +173,7 @@ def plot_correlation_matrices(corr: Dict[str, np.ndarray], boundaries: Boundarie
         fig.savefig(save_path, dpi=DPI, bbox_inches="tight")
     if show:
         plt.show()
-    else:
-        plt.close(fig)
+    plt.close(fig)
     return save_path
 
 

@@ -1,0 +1,508 @@
+\documentclass{beamer}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit,arrows.meta,calc,backgrounds}
+\usetheme{cern}
+\graphicspath{{figs/}}
+
+%The CERN logo is legally protected. Please visit http://cern.ch/copyright for information on the terms of use of CERN content, including the CERN logo.
+
+% ---------------------------------------------------------------------------
+% Metadata
+% ---------------------------------------------------------------------------
+\author{Felipe Freire \& Isaac Araujo \textbar{} PPGEE \textbar{} ATLAS/UFBA group}
+\title[CNN1D quantizada e PES para o Ringer v1]{Alocação de bits KKT e análise estatística de uma CNN1D no ATLAS Ringer (v1)}
+\subtitle{Otimização $\cdot$ Processamento Estatístico de Sinais}
+%\date{}
+
+% ---------------------------------------------------------------------------
+% Shared TikZ styles
+% ---------------------------------------------------------------------------
+\colorlet{cernlight}{cern!12!white}
+\colorlet{accent}{orange!85!black}
+\tikzset{
+  blk/.style  = {draw=cern, rounded corners=2pt, fill=white, align=center,
+                 font=\scriptsize, inner sep=3pt, minimum height=0.8cm},
+  otm/.style  = {blk, fill=cernlight, line width=0.8pt},
+  pes/.style  = {blk, draw=accent, fill=accent!10, line width=0.8pt},
+  ref/.style  = {blk, draw=black!60, fill=black!4},
+  arr/.style  = {-{Stealth[length=4pt]}, thick, draw=black!70},
+  darr/.style = {arr, dashed},
+  lbl/.style  = {font=\tiny, text=black!70, align=center},
+  tag/.style  = {font=\tiny\bfseries, text=white, fill=accent, rounded corners=1pt,
+                 inner sep=1.5pt},
+}
+\newcommand{\ppu}{\,\text{p.p.}}
+
+\begin{document}
+
+\frontcover
+
+\frame{\titlepage}
+
+% ===========================================================================
+\section{Introdução}
+% ===========================================================================
+\begin{frame}{Trigger do ATLAS no HL-LHC e problema conjunto}
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[node distance=0.5cm]
+    \node[ref, minimum width=2.2cm] (cal) {Calorímetro\\células};
+    \node[blk, minimum width=2.3cm, right=of cal] (ring) {Ringer v1\\50 anéis concêntricos};
+    \node[otm, minimum width=2.7cm, right=of ring] (nn) {\textbf{CNN1D quantizada}\\FPGA VU13P (L0)};
+    \node[ref, minimum width=2.2cm, right=of nn] (dec) {Decisão\\elétron $\times$ jato};
+    \draw[arr] (cal) -- (ring);
+    \draw[arr] (ring) -- (nn);
+    \draw[arr] (nn) -- (dec);
+  \end{tikzpicture}}
+
+  \vspace{8pt}
+  \raggedright\scriptsize
+  \begin{itemize}
+    \item \textbf{Run-4 / Global Trigger:} filtragem a $1\,\text{MHz}$ em FPGAs AMD/Xilinx VU13P com latência fixa compartilhando área entre vários algoritmos.
+    \item \textbf{Objetivo comum:} viabilizar o classificador operacional de \textbf{50 anéis (v1)} em hardware mantendo a eficiência de detecção (Índice $SP$).
+  \end{itemize}
+
+  \vspace{4pt}
+  \begin{block}{Perguntas que unem as duas disciplinas}
+    \scriptsize
+    \textbf{Otimização:} como maximizar o $SP$ alocando bits por camada sob restrições físicas de FPGA?\\[2pt]
+    \textbf{PES:} o que a estrutura estatística dos anéis explica sobre o detector ótimo e como certificar estatisticamente a rede comprimida?
+  \end{block}
+\end{frame}
+
+\begin{frame}{Ringer operacional v1: 50 anéis de energia}
+  \begin{columns}[T]
+    \begin{column}{0.38\textwidth}
+      \begin{itemize}\scriptsize
+        \item 7 camadas do calorímetro:\\PS (4), EM1 (32), EM2 (4),\\EM3 (4), HAD1--3 ($2{+}2{+}2$).
+        \item \textbf{v0 = 100 anéis}; \textbf{v1 = 50 anéis} (configuração operacional do ATLAS para elétrons).
+        \item Normalização $L_1$ por evento: $\mathbf{1}^\top \mathbf{x} = 1$.
+        \item Monte Carlo Zee (elétrons) $\times$ JF17 (jatos), $E_T$\,5, cinco regiões $|\eta|$ (\texttt{ieta=0..4}).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.60\textwidth}
+      \includegraphics[width=\textwidth]{rings_profile_v1.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{CNN1D compacta (v1) e orçamento de 2\,\% na VU13P}
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[node distance=0.35cm]
+    \node[ref, minimum width=1.4cm] (in) {Entrada\\50 anéis};
+    \node[otm, minimum width=2.0cm, right=of in] (c1) {Conv1D\\8 filtros, $K=3$\\+ ReLU};
+    \node[blk, minimum width=1.4cm, right=of c1] (mp) {MaxPool\\2};
+    \node[otm, minimum width=1.8cm, right=of mp] (d1) {Dense 8\\+ ReLU};
+    \node[otm, minimum width=1.8cm, right=of d1] (d2) {Dense 1\\+ sigmoide};
+    \draw[arr] (in) -- (c1);
+    \draw[arr] (c1) -- (mp);
+    \draw[arr] (mp) -- (d1);
+    \draw[arr] (d1) -- (d2);
+    \node[tag, above=2pt of c1] {$w_1$};
+    \node[tag, above=2pt of d1] {$w_2$};
+    \node[tag, above=2pt of d2] {$w_3$};
+  \end{tikzpicture}}
+
+  \vspace{6pt}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \scriptsize
+      \begin{tabular}{@{}lrrr@{}}
+        \toprule
+        \textbf{Recurso} & \textbf{VU13P} & \textbf{2\,\% Chip} & \textbf{Teto $B_j$} \\
+        \midrule
+        LUT    & 1.728.000 & 34.560 & 30.071 \\
+        FF     & 3.456.000 & 69.120 & 56.775 \\
+        DSP    & 12.288    & 246    & 205 \\
+        RAMB36 & 2.688     & 54     & --- \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.50\textwidth}
+      \begin{itemize}\scriptsize
+        \item \textbf{v1:} 1.649 parâmetros e \textbf{2.808 MACs} ($\approx 2\times$ os 1.376 MACs da v2 de 25 anéis).
+        \item Orçamento dobrado para \textbf{2\,\% do chip} dividido pela margem do modelo de custo ($B_{\text{LUT}} = 30{,}1\,\text{k}$).
+        \item O 8 bits uniforme (\texttt{8-8-8}) consome \textbf{57.011 LUTs}: excede o teto em quase $2\times$.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Duas disciplinas, um pipeline integrado}
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[node distance=0.45cm]
+    % Otimização
+    \node[otm, minimum width=2.25cm] (o1) {Sensibilidade\\(Hessiana)};
+    \node[otm, minimum width=2.25cm, right=of o1] (o2) {KKT +\\preços-sombra};
+    \node[otm, minimum width=2.25cm, right=of o2] (o3) {Bisseção QAT\\+ CV pareada};
+    \node[otm, minimum width=2.25cm, right=of o3] (o4) {Custo FPGA\\VU13P};
+    \node[tag, fill=cern, above=2pt of o1.north west, anchor=south west] {Otimização};
+    \draw[arr] (o1) -- (o2);
+    \draw[arr] (o2) -- (o3);
+    \draw[arr] (o3) -- (o4);
+    % PES
+    \node[pes, minimum width=2.25cm, below=1.65cm of o1] (p1) {Simplex +\\hurdle Gama};
+    \node[pes, minimum width=2.25cm, right=of p1] (p2) {Covariância\\e redução (PCD)};
+    \node[pes, minimum width=2.25cm, right=of p2] (p3) {Detector NP\\e CRLB / Delta};
+    \node[pes, minimum width=2.25cm, right=of p3] (p4) {McNemar +\\TOST ($\delta$)};
+    \node[tag, below=2pt of p1.south west, anchor=north west] {PES};
+    \draw[arr] (p1) -- (p2);
+    \draw[arr] (p2) -- (p3);
+    \draw[arr] (p3) -- (p4);
+    % pontes
+    \draw[arr] (o3.south) -- node[lbl, right, pos=0.48]{alocação\\+ $\varepsilon_{SP}$} (p4.north);
+    \draw[darr] (p3.north) -- node[lbl, left, pos=0.52]{$\sigma_a,\sigma_f$\\(ruído)} (p3.north |- o3.south);
+    \draw[darr] (p2.north) -- node[lbl, left, pos=0.52]{contenção $f$\\e 50 MACs} (p2.north |- o2.south);
+  \end{tikzpicture}}
+
+  \vspace{6pt}
+  \scriptsize
+  \begin{columns}[T]
+    \begin{column}{0.32\textwidth}
+      \textbf{\color{cern}Ponte 1 (Tolerância):}\\
+      $\varepsilon_{SP}=0{,}1\ppu$ da busca fixa a margem $\delta\approx 0{,}2\ppu$ do teste TOST.
+    \end{column}
+    \begin{column}{0.33\textwidth}
+      \textbf{\color{accent}Ponte 2 (Incerteza):}\\
+      CRLB e $\sigma_{\text{folds}}$ explicam o ruído observado na bisseção em $SP\times\text{LUT}$.
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \textbf{\color{cern}Ponte 3 (Entrada/Modelo):}\\
+      PES mede perda de contenção $f$ e compara CNN1D com detector linear ótimo.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ===========================================================================
+\section{Revisão Bibliográfica}
+% ===========================================================================
+\begin{frame}{Revisão Bibliográfica: Otimização e Quantização em FPGA}
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[node distance=0.35cm]
+    \node[otm, minimum width=3.1cm, text width=3.0cm] (r1) {\textbf{Codesign QKeras/hls4ml}\\Coelho et al. (2021)\\Aarrestad et al. (2021)\\{\tiny QAT heterogêneo + RF=1}};
+    \node[otm, minimum width=3.2cm, text width=3.1cm, right=of r1] (r2) {\textbf{Sensibilidade Hessiana}\\Yao et al. / HAWQ-V3 (2021)\\Campos et al. (End2End)\\{\tiny Traço $\operatorname{Tr}(\mathbf{H}_l)$ + programação}};
+    \node[otm, minimum width=3.1cm, text width=3.0cm, right=of r2] (r3) {\textbf{Poda e Arquitetura}\\Ramhorst et al. (2023)\\Weitz et al. (2025)\\{\tiny Códigos c/ custo físico}};
+    \node[ref, minimum width=9.9cm, below=0.55cm of r2] (r4) {\textbf{Trigger de Elétrons do ATLAS em FPGA (Ringer):}\\Lisboa et al. (SBrT 2026): PTQ $\times$ QAT do NeuralRinger a $1\,\text{MHz}$ no HL-LHC\\Aad et al. (EPJC 2026): redes neurais otimizadas para calorímetro do ATLAS em FPGA};
+    \draw[arr] (r1.south) -- (r1.south |- r4.north);
+    \draw[arr] (r2.south) -- (r4.north);
+    \draw[arr] (r3.south) -- (r3.south |- r4.north);
+  \end{tikzpicture}}
+
+  \vspace{6pt}
+  \raggedright\scriptsize
+  \begin{itemize}
+    \item \textbf{Lacuna endereçada:} em vez de ILP apenas com BOPs ou LUT analítico (que erra por $3$--$8\times$ em CSD), combinamos \textbf{envelope convexo KKT} sobre modelo calibrado em síntese + \textbf{bisseção QAT} orientada diretamente pelo $SP$.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Revisão Bibliográfica: PES, Detecção e Testes Estatísticos}
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[node distance=0.35cm]
+    \node[pes, minimum width=3.1cm, text width=3.0cm] (p1) {\textbf{Detecção \& Estimação}\\Kay (Vols.\ I e II)\\{\tiny CRLB, razão de verossimilhança, Neyman-Pearson, filtro casado}};
+    \node[pes, minimum width=3.2cm, text width=3.1cm, right=of p1] (p2) {\textbf{Redução Discriminante}\\Foley \& Sammon (1975)\\Grupo Ringer (UFRJ/COPPE)\\{\tiny PCD ortogonal vs.\ PCA sem rótulos}};
+    \node[pes, minimum width=3.1cm, text width=3.0cm, right=of p2] (p3) {\textbf{Inferência Pareada}\\Brown et al. (2001, Jeffreys)\\McNemar (1947); Holm (1979)\\Agresti \& Min (2005, IC/TOST)};
+    \node[ref, minimum width=9.9cm, below=0.55cm of p2] (p4) {\textbf{Aplicação rigorosa ao holdout do Ringer v1:}\\Substitui intervalos ingênuos (Wald) por Jeffreys; evita usar não-rejeição de $H_0$ como prova de igualdade via \textbf{equivalência TOST} com margem herdada da otimização ($\varepsilon_{SP}$).};
+    \draw[arr] (p1.south) -- (p1.south |- p4.north);
+    \draw[arr] (p2.south) -- (p4.north);
+    \draw[arr] (p3.south) -- (p3.south |- p4.north);
+  \end{tikzpicture}}
+\end{frame}
+
+\begin{frame}{Síntese da Literatura $\rightarrow$ Decisões do Pipeline}
+  \centering\scriptsize
+  \begin{tabularx}{\textwidth}{@{}lXX@{}}
+    \toprule
+    \textbf{Etapa do Pipeline} & \textbf{Base Bibliográfica} & \textbf{Contribuição no Trabalho} \\
+    \midrule
+    Substituto $\Omega(\mathbf{w})$ & HAWQ-V3 (Yao et al.); Campos et al. & Traço $\operatorname{Tr}(\mathbf{H}_l)$ por Hutchinson + faixa $\kappa_l$ treinada \\
+    Custo físico & Coelho et al.; Aarrestad et al. (hls4ml) & Regressão CSD calibrada (VU13P) + envelope convexo KKT \\
+    Ringer online & Lisboa et al. (2026); Aad et al. (2026) & Alvo operacional \textbf{v1 (50 anéis)} + CV pareada por fold \\
+    Simplex \& PCD & Kay Vol.\ II; Foley-Sammon; COPPE/UFRJ & Tikhonov ($\Delta\mathbf{s}\perp\mathbf{1}$), perda $f$, Logística vs.\ CNN1D \\
+    Certificação & Kay Vol.\ I; Brown; McNemar; Agresti-Min; Holm & CRLB + Jeffreys + TOST acoplado a $\varepsilon_{SP}=0{,}1\ppu$ \\
+    \bottomrule
+  \end{tabularx}
+\end{frame}
+
+% ===========================================================================
+\section{Descrição dos Métodos Utilizados}
+% ===========================================================================
+\begin{frame}{Protocolo Experimental Compartilhado e Índice SP}
+  \footnotesize
+  \[
+    SP = \sqrt{\sqrt{P_D\,(1-P_{FA})}\;\cdot\;\frac{P_D + (1-P_{FA})}{2}}
+    \qquad\text{(máximo no joelho da ROC)}
+  \]
+
+  \vspace{4pt}
+  \centering
+  \resizebox{0.92\textwidth}{!}{%
+  \begin{tikzpicture}
+    \node[otm, minimum width=7.2cm, minimum height=0.95cm] (dev)
+      {\textbf{Desenvolvimento 80\,\%} $\cdot$ 5 folds estratificados (Caracterização, PCD, Treino QAT)};
+    \node[ref, minimum width=2.5cm, minimum height=0.95cm, right=0pt of dev] (ho)
+      {\textbf{Holdout 20\,\%}\\Avaliação final isolada};
+  \end{tikzpicture}}
+
+  \vspace{6pt}
+  \raggedright\scriptsize
+  \begin{itemize}
+    \item Cinco regiões de $|\eta|$ (\texttt{ieta=0..4}) em $E_T=5$: \textbf{77,1k / 59,3k / 16,1k / 73,7k / 7,0k} eventos balanceados.
+    \item \textbf{Contrato rigoroso:} mesmos índices 80/20, mesmos 5 folds e sementes ($42+k$) entre Otimização (NB01) e PES (NB03); reprodução determinística validada ($\Delta_{\max} = 1{,}11\times10^{-14}\ppu$).
+    \item Limiares (joelho SP e WPs Tight/Medium/Loose) fixados na validação e avaliados no holdout.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Otimização I: Hessiana, Modelo Calibrado e KKT no Envelope}
+  \begin{columns}[T]
+    \begin{column}{0.56\textwidth}
+      \scriptsize
+      \begin{itemize}
+        \item \textbf{Substituto de perda (Taylor + Hutchinson):}
+              $\Omega(\mathbf{w}) = \sum_l c_l 4^{-w_l}$, $c_l = \tfrac{\operatorname{Tr}(\mathbf{H}_l)\kappa_l^2}{24}$, com $M_H=32$ sorteios Rademacher por camada.
+        \item \textbf{Modelo de custo calibrado:} somadores CSD $\times$ largura do acumulador ajustado em \textbf{7 sínteses pós-rota de v2} (Vivado, 240\,MHz; erro LOO de $-14{,}9\,\%$ a $+18{,}0\,\%$), impondo margem de $14{,}9\,\%$ no teto de LUT.
+        \item \textbf{KKT no envelope convexo inferior $\hat f_{jl}$:}
+              $\mathcal{L}(\mathbf{w},\boldsymbol{\mu}) = \Omega(\mathbf{w}) + \sum_j \mu_j \tilde g_j(\mathbf{w})$;
+              primal via \emph{water-filling} por partes, ascensão dual em $\log \mu_j$ e projeção inteira com certificado $\Omega(\mathbf{w}_{\text{int}}) - q(\boldsymbol{\mu}^*) \ge 0$.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \centering
+      \begin{tikzpicture}[x=0.55cm, y=0.33cm]
+        \draw[->, black!60] (1.6,0) -- (8.6,0) node[below left, lbl]{$w_l$};
+        \draw[->, black!60] (1.6,0) -- (1.6,10.5) node[above right, lbl]{custo CSD};
+        \foreach \x in {2,...,8} \draw[black!60] (\x,0) -- (\x,-0.25) node[below, lbl]{\x};
+        \draw[cern, thick] (2,0) -- (3,1.0) -- (5,3.6) -- (7,7.4) -- (8,9.6);
+        \foreach \x/\y in {2/0,3/1.0,4/2.6,5/3.6,6/5.6,7/7.4,8/9.6}
+          \fill[accent] (\x,\y) circle (2.2pt);
+        \node[lbl, text=accent, anchor=west] at (2.1,9.0) {$f_{jl}(w)$ calibrado};
+        \node[lbl, text=cern, anchor=west] at (2.1,7.5) {envelope convexo $\hat f_{jl}$};
+        \node[lbl, text=black!65, align=left, anchor=west] at (2.0,5.2) {Dualidade fraca\\garantida};
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Otimização II: Maximização do SP via Bisseção + KKT}
+  \centering
+  \includegraphics[width=\textwidth]{sp_constrained_optimization_v1.png}
+
+  \vspace{2pt}
+  \raggedright\scriptsize
+  \textbf{Esq.:} KKT equilibra $-\nabla\Omega$ e $-\nabla\hat g_{\text{LUT}}$ sobre o envelope ($B^*=16{,}8\,\text{k}$), projetando no inteiro \texttt{3-3-8}.
+  \textbf{Dir.:} bisseção em $\log B_{\text{LUT}}$ + QAT (\emph{warm-start} FP32) busca o menor custo mantendo $SP_{\text{val}} \ge SP_{8\text{b}} - 0{,}1\ppu$, seguido de \textbf{CV pareada (5 folds)}.
+\end{frame}
+
+\begin{frame}{PES I: Simplex, Covariância Singular e Redução (PCA $\times$ PCD)}
+  \scriptsize
+  \begin{columns}[T]
+    \begin{column}{0.49\textwidth}
+      \textbf{\color{accent}Caracterização e Simplex}
+      \begin{itemize}
+        \item Modelo \emph{hurdle} para massa em zero: $p(x) = \pi_0\,\delta(x) + (1-\pi_0)\,f(x;\boldsymbol\theta)$ ($f$ Gama ou Beta por AIC).
+        \item $\mathbf{1}^\top \mathbf{x} = 1 \Rightarrow \mathbf{C}\mathbf{1} = \mathbf{0}$ (posto $M-1$, $\det\mathbf{C}=0$).
+        \item Tikhonov $\mathbf{C}+\varepsilon\mathbf{I}$: como $\Delta\mathbf{s} \perp \mathbf{1}$, $d^2(\varepsilon)\to \Delta\mathbf{s}^\top\mathbf{C}^+\Delta\mathbf{s}$ é finito e imutável na direção nula.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \textbf{\color{cern}Redução Discriminante e Contenção}
+      \begin{itemize}
+        \item \textbf{PCA:} máxima variância sem rótulos.
+        \item \textbf{PCD (Foley-Sammon):} maximiza $J(\mathbf{w}) = \frac{(\mathbf{w}^\top\Delta\mathbf{s})^2}{\mathbf{w}^\top\mathbf{S}_w\mathbf{w}}$ s.a.\ $\mathbf{D}^\top\mathbf{w}=\mathbf{0}$; também versão por deflação logística.
+        \item \textbf{Renormalização da v1:} $\mathbf{x}^{(0)}_S = f\,\mathbf{x}^{(1)}$, onde $f = \sum_{i\in S} x_i^{(0)}$ mede a contenção do chuveiro nos 50 anéis internos.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{PES II: Neyman-Pearson, Incerteza (CRLB) e Equivalência (TOST)}
+  \scriptsize
+  \begin{columns}[T]
+    \begin{column}{0.49\textwidth}
+      \textbf{\color{accent}Detectores de Referência}
+      \begin{itemize}
+        \item \textbf{Fisher (NP gaussiano comum, 50 MACs):} $T(\mathbf{x}) = \Delta\mathbf{s}^\top\mathbf{C}_{\text{reg}}^{-1}\mathbf{x}$; ROC teórica $P_D = Q(Q^{-1}(P_{FA})-d)$.
+        \item \textbf{Logística (50 MACs):} máxima verossimilhança sem hipótese gaussiana.
+        \item \textbf{QDA (2.600 MACs):} covariâncias distintas por classe ($\mathbf{C}_1 \ne \mathbf{C}_0$).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \textbf{\color{cern}Incerteza e Equivalência Pareada}
+      \begin{itemize}
+        \item \textbf{CRLB:} $\operatorname{Var}\{\hat P\} = \frac{P(1-P)}{N}$; $\sigma_{\text{amostragem}}$ do $SP$ via Método Delta, Jeffreys $\text{Beta}(k+\tfrac12, N-k+\tfrac12)$ e \emph{bootstrap}.
+        \item $\text{EP}(SP) = \sqrt{\sigma_{\text{amostragem}}^2 + \sigma_{\text{folds}}^2/K}$.
+        \item \textbf{McNemar + Holm + TOST (Agresti-Min):} testa equivalência dentro da margem $\delta = \varepsilon_{SP}/|\partial SP/\partial P| \approx 0{,}2\ppu$.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ===========================================================================
+\section{Resultados}
+% ===========================================================================
+\begin{frame}{Otimização em \texttt{ieta=0, v1}: Hardware e Desempenho}
+  \centering
+  \includegraphics[width=0.86\textwidth]{vu13p_resource_utilization.png}
+
+  \vspace{2pt}
+  \resizebox{\textwidth}{!}{%
+  \scriptsize
+  \begin{tabular}{@{}lrrrrrr@{}}
+    \toprule
+    \textbf{Modelo (\texttt{ieta=0, v1})} & \textbf{BOPs} & \textbf{LUTs} & \textbf{FFs} & \textbf{E [pJ]} & \textbf{SP Holdout [\%]} & \textbf{$\Delta$SP CV vs.\ 8b} \\
+    \midrule
+    CNN1D FP32 & 179.712 & 50.326 & 18.202 & 692 & 98,83 $\pm$ 0,09 & --- \\
+    CNN1D 8 bits (\texttt{8-8-8}) & 179.712 & 57.011 & 20.894 & 823 & 98,83 $\pm$ 0,09 & referência \\
+    \textbf{CNN1D KKT \texttt{3-3-8}} & \textbf{67.712} & \textbf{13.080} & \textbf{4.081} & \textbf{421} & \textbf{98,82 $\pm$ 0,09} & $\mathbf{-0{,}01 \pm 0{,}02\ppu}$ \\
+    \bottomrule
+  \end{tabular}}
+
+  \vspace{2pt}
+  {\tiny Melhor fold exportado (\texttt{3-3-8}): $-77\,\%$ LUT, $-80\,\%$ FF, $-62\,\%$ BOPs, $-49\,\%$ energia QTools, 0 DSP, 76,0\,ns (@250\,MHz).}
+\end{frame}
+
+\begin{frame}{Generalização Multi-Região (\texttt{IET=5, IETA=0..4, v1})}
+  \centering
+  \includegraphics[width=0.90\textwidth]{v1_multi_ieta_summary.png}
+
+  \vspace{2pt}
+  \resizebox{\textwidth}{!}{%
+  \scriptsize
+  \begin{tabular}{@{}lcrrrrr@{}}
+    \toprule
+    \textbf{Região} & \textbf{Alocação (CV)} & \textbf{LUTs (redução)} & \textbf{FP32 [\%]} & \textbf{KKT [\%]} & \textbf{Logística v1 [\%]} & \textbf{TOST vs.\ FP32} \\
+    \midrule
+    \texttt{ieta=0} (77,1k) & \textbf{3-3-8} & 13,1k ($-77\,\%$) & 98,83 & 98,82 & 98,95 & 7/8 equiv. \\
+    \texttt{ieta=1} (59,3k) & 8-8-8$^\dagger$ & 56,0k (0\,\%) & 98,09 & 98,10 & 98,55 & 7/8 equiv. \\
+    \texttt{ieta=2} (16,1k) & 8-8-8$^\ddagger$ & 62,3k (0\,\%) & 93,62 & 93,81 & 96,30 & 1/8 equiv. \\
+    \texttt{ieta=3} (73,7k) & \textbf{4-4-8} & 21,7k ($-63\,\%$) & 98,14 & 98,17 & 98,40 & \textbf{8/8 equiv.} \\
+    \texttt{ieta=4} (7,0k)  & \textbf{3-4-8} & 18,9k ($-68\,\%$) & 96,87 & 96,80 & 98,21 & 0/8 (N pequeno) \\
+    \bottomrule
+  \end{tabular}}
+
+  \vspace{2pt}
+  {\tiny $^\dagger$\texttt{4-4-8} obteve $\Delta SP = -0{,}11\ppu$ na CV pareada. $^\ddagger$Região do \emph{crack} ($\sigma_{\text{CV}}=3{,}88\,\%$): \texttt{4-3-8} barrado pela CV pareada.}
+\end{frame}
+
+\begin{frame}{PES: Caracterização dos Anéis e Simplex (\texttt{ieta=0, v1})}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \includegraphics[width=\textwidth]{ring_census_v1.png}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \begin{itemize}\scriptsize
+        \item Nenhum anel negativo; 100\,\% dos eventos no simplex ($\sum_i x_i = 1$).
+        \item Massa em zero: até \textbf{81,7\,\%} nos elétrons do EM1 e \textbf{97,6--99,6\,\%} nos hadrônicos.
+        \item \textbf{Gama} atinge menor AIC em \textbf{44/50} anéis (elétrons) e \textbf{45/50} (jatos).
+        \item $\operatorname{posto}(\mathbf{C}) = 49$; Tikhonov mantém $d^2_{\text{pinv}} = 21{,}5$ (v1) vs.\ $25{,}4$ (v0).
+      \end{itemize}
+      \vspace{4pt}
+      \includegraphics[width=\textwidth]{covariance_conditioning_v1.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{PES: Redução de Dimensionalidade e Contenção (v0 $\rightarrow$ v1)}
+  \begin{columns}[T]
+    \begin{column}{0.43\textwidth}
+      \begin{itemize}\scriptsize
+        \item 44 dos 50 anéis mais discriminantes da v0 permanecem na v1.
+        \item Com 1 componente ($k=1$), a \textbf{PCD logística} atinge $98{,}92\,\%$ de SP na v1 (vs.\ $93{,}92\,\%$ da PCA).
+        \item \textbf{O que a renormalização descarta:} os 50 anéis da v1 retêm fração $f = 0{,}936 \pm 0{,}037$ nos elétrons contra $0{,}825 \pm 0{,}078$ nos jatos.
+        \item Preservar a normalização pelos 100 anéis eleva o Fisher de $98{,}65\,\%$ para $98{,}82\,\%$ e a Logística para $99{,}06\,\%$.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.55\textwidth}
+      \includegraphics[width=\textwidth]{representations_50d.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{PES: Detector de Neyman-Pearson e Lineares no Holdout}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \includegraphics[width=\textwidth]{roc_theory_vs_empirical.png}
+      \vspace{2pt}
+      \scriptsize
+      $\sigma_0/\sigma_1 = 2{,}36$ e caudas assimétricas: em $P_{FA}=1\,\%$, $d=4{,}63$ prevê $P_D = 98{,}94\,\%$, Fisher mede $97{,}83\,\%$ e Logística $98{,}82\,\%$.
+    \end{column}
+    \begin{column}{0.50\textwidth}
+      \includegraphics[width=\textwidth]{holdout_detectors_sp.png}
+      \vspace{2pt}
+      \scriptsize
+      \begin{itemize}
+        \item \textbf{Logística v1 (50 MACs):} \textbf{98,95\,\%} ($+0{,}13\ppu$ sobre a CNN1D FP32 de 2.808 MACs).
+        \item \textbf{QDA (2.600 MACs):} $98{,}04\,\%$ (abaixo da Logística pela não-gaussianidade).
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Ponte PES $\leftrightarrow$ Otimização: Incerteza no Holdout}
+  \begin{columns}[T]
+    \begin{column}{0.58\textwidth}
+      \includegraphics[width=\textwidth]{holdout_sp_uncertainty.png}
+    \end{column}
+    \begin{column}{0.40\textwidth}
+      \begin{itemize}\scriptsize
+        \item \textbf{CRLB ($N_1=7.713$):} $\sigma_{\hat P_D} = 0{,}223 / 0{,}178 / 0{,}138\ppu$ (Tight / Medium / Loose).
+        \item \textbf{CNN1D KKT \texttt{3-3-8}:} $\sigma_{\text{amostragem}} = 0{,}087\ppu$ (Delta, Jeffreys e \emph{bootstrap} concordam) e $\sigma_{\text{folds}} = 0{,}043\ppu$, dando $\text{EP} = 0{,}089\ppu$.
+        \item \textbf{Impacto na Otimização:} $\text{EP} \approx 0{,}09\ppu$ explica por que passos próximos na bisseção oscilam dentro de $\varepsilon_{SP}=0{,}1\ppu$ e justifica a CV pareada.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Ponte PES $\leftrightarrow$ Otimização: Equivalência Estatística}
+  \begin{columns}[T]
+    \begin{column}{0.41\textwidth}
+      \begin{itemize}\scriptsize
+        \item Margem TOST herdada da otimização: $\delta = \varepsilon_{SP}/|\partial SP/\partial P| \approx 0{,}20\ppu$.
+        \item \textbf{\texttt{3-3-8} $\times$ 8 bits (\texttt{ieta=0}):} equivalente em \textbf{8/8} casos ($p_{\text{Holm}} \ge 0{,}31$).
+        \item \textbf{\texttt{3-3-8} $\times$ FP32 (\texttt{ieta=0}):} equivalente em \textbf{7/8} (apenas Tight elétron inconclusivo: $+0{,}11\,[-0{,}03;\,+0{,}26]\ppu$, sem rejeitar $H_0$).
+        \item Em \texttt{ieta=3} (\texttt{4-4-8} $\times$ FP32): equivalente em \textbf{8/8} casos.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.57\textwidth}
+      \includegraphics[width=\textwidth]{paired_fa_differences.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ===========================================================================
+\section{Conclusões}
+% ===========================================================================
+\begin{frame}{Conclusões e Próximos Passos}
+  \begin{columns}[T]
+    \begin{column}{0.51\textwidth}
+      \textbf{\color{cern}\footnotesize Conclusões Integradas (v1, 50 anéis)}
+      \begin{itemize}\scriptsize
+        \item \textbf{Compressão KKT em 2\,\% VU13P:} \texttt{3-3-8} em \texttt{ieta=0} ($-77\,\%$ LUTs, $-49\,\%$ energia), \texttt{4-4-8} em \texttt{ieta=3} ($-63\,\%$) e \texttt{3-4-8} em \texttt{ieta=4} ($-68\,\%$).
+        \item \textbf{Equivalência comprovada:} \texttt{3-3-8} mantém $\Delta SP = -0{,}003\ppu$ vs.\ FP32 no holdout (TOST 8/8 vs.\ 8b; 7/8 vs.\ FP32).
+        \item \textbf{Feedback do PES:} a CV pareada protege regiões de alta variância (\emph{crack} \texttt{ieta=2}); e a \textbf{Logística v1} (50 MACs) supera a CNN1D em todas as 5 regiões ($+0{,}13$ a $+2{,}68\ppu$).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \textbf{\color{accent}\footnotesize Próximos Passos}
+      \begin{itemize}\scriptsize
+        \item Executar síntese pós-rota em Vivado/hls4ml para a topologia \textbf{v1} (\texttt{3-3-8}, \texttt{4-4-8}, \texttt{3-4-8}) validando a calibração fora de \texttt{v2}.
+        \item Incluir \textbf{bits de ativação ($a_l$)} e escolha de arquitetura (CNN1D $\times$ Logística + fração $f$) na busca KKT.
+        \item Avaliar normalização pelos 100 anéis como pré-processamento da entrada da v1 na FPGA.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\backcover
+
+\end{document}

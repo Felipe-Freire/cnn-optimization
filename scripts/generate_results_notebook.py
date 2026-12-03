@@ -38,13 +38,16 @@ if not os.path.exists(os.path.join(repo_root, 'src')):
 if repo_root not in sys.path:
     sys.path.insert(0, repo_root)
 
+from src.device import select_device
+DEVICE = select_device()
+
 # Seleção do Experimento a Inspecionar
 EXPORT_DIR = os.path.join(repo_root, "results")
 DATASET_PREFIX = "mc21_13p6TeV.Zee.JF17.2sigma.5M"
 MODEL_NAME = "QCNN1D_KKT"
-IET = 5
-IETA = 0
-VERSION = 2  # 2 -> 25 Anéis, 1 -> 50 Anéis, 0 -> 100 Anéis
+IET = int(os.environ.get("RINGER_IET", 5))
+IETA = int(os.environ.get("RINGER_IETA", 0))
+VERSION = int(os.environ.get("RINGER_VERSION", 2))  # 2 -> 25 Anéis, 1 -> 50 Anéis, 0 -> 100 Anéis
 
 base_dir = os.path.join(EXPORT_DIR, DATASET_PREFIX, MODEL_NAME, f"iet{IET}", f"ieta{IETA}", f"v{VERSION}")
 print(f"Inspecionando diretório Jubiaba:\n  -> {base_dir}")
@@ -57,7 +60,20 @@ cells.append(nbf.v4.new_markdown_cell(r"""## 1. Metadados de Reprodutibilidade, 
 Carregamos `reproducibility_metadata.json` e `kkt_allocation_results.json` da pasta `metadata/`.
 """))
 
-cells.append(nbf.v4.new_code_cell(r"""repro_path = os.path.join(base_dir, "metadata", "reproducibility_metadata.json")
+cells.append(nbf.v4.new_code_cell(r"""from src.metrics import CONFIG_VERSOES
+from src.models import build_compact_qcnn1d
+from src.hardware import compute_model_hardware_costs
+from src.exporter import export_csvs_for_existing_regions
+
+# Gera/atualiza automaticamente os arquivos .csv numéricos em todas as regiões avaliadas
+exported_csvs = export_csvs_for_existing_regions(EXPORT_DIR)
+print("=== Arquivos .CSV Numéricos Exportados por Região ===")
+for reg_path, csv_dict in exported_csvs.items():
+    print(f"  Região: {reg_path}")
+    for k_name, f_path in csv_dict.items():
+        print(f"    • {k_name}: {os.path.relpath(f_path, repo_root)}")
+
+repro_path = os.path.join(base_dir, "metadata", "reproducibility_metadata.json")
 kkt_path = os.path.join(base_dir, "metadata", "kkt_allocation_results.json")
 
 with open(repro_path, "r", encoding="utf-8") as f:
@@ -66,35 +82,68 @@ with open(repro_path, "r", encoding="utf-8") as f:
 with open(kkt_path, "r", encoding="utf-8") as f:
     kkt_meta = json.load(f)
 
+# Recursos dependem dos pesos treinados: reconstrói a arquitetura e carrega os pesos do melhor modelo
+cfg_versao = CONFIG_VERSOES[VERSION]
+input_bits = kkt_meta.get("input_bits")
+best_model_path = os.path.join(base_dir, "saved_models", "best_model.keras")
+if os.path.isfile(best_model_path):
+    best_qmodel_loaded = build_compact_qcnn1d(
+        input_dim=cfg_versao["input_dim"],
+        num_filters=cfg_versao["filters"],
+        kernel_size=cfg_versao["kernel"],
+        dense_units=cfg_versao["dense_units"],
+        weights_bits=kkt_meta["integer_bits"],
+        act_bits=kkt_meta.get("activation_bits", 8),
+        input_bits=input_bits,
+        weight_integer_bits=kkt_meta.get("weight_integer_bits"),
+    )
+    best_qmodel_loaded.load_weights(best_model_path)
+    hw_qtools_live = compute_model_hardware_costs(
+        best_qmodel_loaded,
+        weights_bits=kkt_meta["integer_bits"],
+        act_bits=kkt_meta.get("activation_bits", 8),
+        input_dim=cfg_versao["input_dim"],
+        reuse_factor=1,
+        clock_mhz=250.0,
+        input_bits=input_bits or 8,
+    )
+else:
+    print(f"Aviso: {best_model_path} não encontrado; usando estimativa salva em reproducibility_metadata.json.")
+    hw_qtools_live = repro_meta["extra_config"]["hardware_qkeras_kkt"]
+
 print("=== Metadados de Reprodutibilidade ===")
 print(f"  • Timestamp       : {repro_meta['timestamp']}")
 print(f"  • Git Commit      : {repro_meta['git_commit']}")
 print(f"  • Região Cinemática: IET={repro_meta['iet']}, IETA={repro_meta['ieta']} | Versão: v{repro_meta['version']}")
 print(f"  • Estrutura Anéis : {repro_meta['extra_config'].get('rings_structure')}")
 print(f"  • Diagnóstico KKT : {kkt_meta.get('kkt_stopping_diagnostics')}")
+print(f"  • Energia QTools  : {hw_qtools_live.get('total_energy_pj', 0.0):.1f} pJ (Core) | {hw_qtools_live.get('total_energy_with_io_pj', 0.0):.1f} pJ (c/ I/O)")
+print(f"  • Latência VU13P  : {hw_qtools_live.get('total_latency_cycles', 0)} ciclos @ {hw_qtools_live.get('clock_mhz', 250.0):.0f} MHz = {hw_qtools_live.get('total_latency_ns', 0.0):.1f} ns")
 
 kkt_rows = []
-hw_q = repro_meta["extra_config"]["hardware_qkeras_kkt"]
-for layer_info in hw_q["breakdown"]:
+for layer_info in hw_qtools_live["breakdown"]:
     lname = layer_info["layer_name"]
+    cont_b = kkt_meta.get("continuous_bits", {}).get(lname, layer_info["b_w"])
     kkt_rows.append({
         "Camada": lname,
         "Tipo": layer_info["layer_type"],
         "Unidades (n_l)": layer_info.get("units", "-"),
         "Parâmetros": layer_info["params"],
         "MACs": layer_info["macs"],
-        "Bits Contínuos (KKT)": round(kkt_meta["continuous_bits"][lname], 3),
-        "Bits Pesos (w_l)": layer_info["b_w"],
-        "Bits da Entrada (a_in)": layer_info["b_a"],
+        "Bits Contínuos (KKT)": round(float(cont_b), 3),
+        "w_l / a_in": f"{layer_info['b_w']}b / {layer_info['b_a']}b",
+        "Acumulador (QTools)": layer_info.get("ap_fixed_acc", "-"),
         "BOPs": layer_info["bops"],
         "VU13P DSP": int(layer_info.get("DSP", 0)),
         "VU13P LUT": round(float(layer_info.get("LUT", 0.0)), 1),
         "VU13P FF": round(float(layer_info.get("FF", 0.0)), 1),
         "VU13P BRAM [bits]": int(layer_info.get("BRAM_bits", 0)),
+        "Energia [pJ]": round(float(layer_info.get("energy_pj", 0.0)), 2),
+        "Latência [ns]": layer_info.get("latency_ns", 0.0),
     })
 
 df_kkt = pd.DataFrame(kkt_rows)
-print("\n=== Tabela de Quantização por Camada e Recursos na FPGA Virtex UltraScale+ VU13P ===")
+print("\n=== Tabela de Quantização por Camada, Acumuladores QTools e Recursos na FPGA Virtex UltraScale+ VU13P ===")
 display(df_kkt)
 """))
 
@@ -148,36 +197,40 @@ Verificamos as predições brutas armazenadas em disco nos pontos de operação 
 cells.append(nbf.v4.new_code_cell(r"""from sklearn.metrics import roc_curve
 from src.metrics import compute_sp_with_threshold
 
-preds_npz = np.load(os.path.join(base_dir, "evaluation", "holdout_predictions.npz"))
-y_true_ho = preds_npz["y_true"]
-y_pred_ho = preds_npz["y_pred"]
-saved_thresh = float(preds_npz["threshold"][0])
+preds_path = os.path.join(base_dir, "evaluation", "holdout_predictions.npz")
+if not os.path.isfile(preds_path):
+    print(f"Aviso: {preds_path} não encontrado. Execute o notebook 01 para gerar as predições de holdout.")
+else:
+    preds_npz = np.load(preds_path)
+    y_true_ho = preds_npz["y_true"]
+    y_pred_ho = preds_npz["y_pred"]
+    saved_thresh = float(preds_npz["threshold"][0])
 
-sp_ho, pd_ho, fa_ho, thresh_ho, _ = compute_sp_with_threshold(y_true_ho, y_pred_ho)
-fa_curve, pd_curve, thresholds = roc_curve(y_true_ho, y_pred_ho)
+    sp_ho, pd_ho, fa_ho, thresh_ho, _ = compute_sp_with_threshold(y_true_ho, y_pred_ho)
+    fa_curve, pd_curve, thresholds = roc_curve(y_true_ho, y_pred_ho)
 
-wp_targets = [
-    ("Knee SP (Ótimo)", pd_ho),
-    ("Tight (PD = 96.0%)", 0.960),
-    ("Medium (PD = 97.5%)", 0.975),
-    ("Loose (PD = 98.5%)", 0.985),
-    ("Very Loose (PD = 99.0%)", 0.990),
-]
+    wp_targets = [
+        ("Knee SP (Ótimo)", pd_ho),
+        ("Tight (PD = 96.0%)", 0.960),
+        ("Medium (PD = 97.5%)", 0.975),
+        ("Loose (PD = 98.5%)", 0.985),
+        ("Very Loose (PD = 99.0%)", 0.990),
+    ]
 
-wp_rows = []
-for wp_name, target_pd in wp_targets:
-    idx = int(np.argmin(np.abs(pd_curve - target_pd)))
-    wp_rows.append({
-        "Ponto de Operação": wp_name,
-        "PD Alvo [%]": round(target_pd * 100, 2),
-        "PD Realizado [%]": round(float(pd_curve[idx]) * 100, 2),
-        "Falso Alarme - FA [%]": round(float(fa_curve[idx]) * 100, 2),
-        "Rejeição de Jatos (1-FA) [%]": round((1.0 - float(fa_curve[idx])) * 100, 2),
-        "Limiar de Decisão": round(float(thresholds[idx]), 4),
-    })
+    wp_rows = []
+    for wp_name, target_pd in wp_targets:
+        idx = int(np.argmin(np.abs(pd_curve - target_pd)))
+        wp_rows.append({
+            "Ponto de Operação": wp_name,
+            "PD Alvo [%]": round(target_pd * 100, 2),
+            "PD Realizado [%]": round(float(pd_curve[idx]) * 100, 2),
+            "Falso Alarme - FA [%]": round(float(fa_curve[idx]) * 100, 2),
+            "Rejeição de Jatos (1-FA) [%]": round((1.0 - float(fa_curve[idx])) * 100, 2),
+            "Limiar de Decisão": round(float(thresholds[idx]), 4),
+        })
 
-df_wp = pd.DataFrame(wp_rows)
-display(df_wp)
+    df_wp = pd.DataFrame(wp_rows)
+    display(df_wp)
 """))
 
 # Cell 5: Gallery of Plots from plots/
@@ -209,6 +262,10 @@ for pfile in plot_files:
 """))
 
 nb["cells"] = cells
+nb["metadata"] = {
+    "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+    "language_info": {"name": "python"},
+}
 out_path = "notebooks/02_results_and_visualizations.ipynb"
 with open(out_path, "w", encoding="utf-8") as f:
     nbf.write(nb, f)

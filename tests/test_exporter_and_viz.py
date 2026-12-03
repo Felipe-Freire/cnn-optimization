@@ -286,3 +286,110 @@ def test_qtools_vu13p_detailed_estimator():
     assert hw["breakdown"][0]["acc_bits"] == 12
     assert hw["breakdown"][1]["acc_bits"] == 20
 
+
+def test_export_csvs_preserves_input_and_weight_integer_bits(tmp_path):
+    """Verify export_csvs_for_existing_regions reconstructs QModels with input_bits and weight_integer_bits."""
+    from sklearn.metrics import roc_curve
+
+    w_bits = {"conv1d_1": 5, "dense_1": 3, "output_dense": 6}
+    a_bits = {"conv1d_1": 8, "dense_1": 8}
+    w_int_bits = {"conv1d_1": 1, "dense_1": 1, "output_dense": 2}
+    input_bits = 8
+
+    exporter = ArtifactExporter(
+        export_dir=str(tmp_path),
+        dataset_prefix="test_prefix",
+        model_name="QCNN1D_KKT",
+        iet=5,
+        ieta=0,
+        version=2,
+    )
+
+    qmodel = build_compact_qcnn1d(
+        input_dim=25,
+        num_filters=8,
+        kernel_size=3,
+        dense_units=8,
+        weights_bits=w_bits,
+        act_bits=a_bits,
+        input_bits=input_bits,
+        weight_integer_bits=w_int_bits,
+    )
+    rng = np.random.default_rng(7)
+    x_test = rng.dirichlet(np.ones(25), size=120).astype(np.float32)
+    y_test = np.array([0] * 60 + [1] * 60, dtype=np.float32)
+    # Give weights non-trivial values so quantization integer range matters
+    for layer in qmodel.layers:
+        ws = layer.get_weights()
+        if ws:
+            layer.set_weights([rng.normal(0.0, 0.8, size=w.shape).astype(np.float32) for w in ws])
+
+    y_pred_direct = qmodel.predict(x_test, batch_size=120, verbose=0).ravel()
+    fa_c, pd_c, _ = roc_curve(y_test, y_pred_direct)
+    expected_fa_95 = round(float(fa_c[np.where(pd_c >= 0.95)[0][0]] * 100.0), 4)
+
+    exporter.save_fold_model(qmodel, fold=1, repeat=1)
+    exporter.save_best_model(qmodel, input_dim=25)
+    exporter.save_evaluation_splits(x_test, y_test, y_pred_direct, threshold=0.5)
+    cv_df = pd.DataFrame([{"fold": 1, "sp_max": 0.9, "pd_knee": 0.9, "fa_knee": 0.1, "auc": 0.95, "model_path": "model_v2_f1_r1.keras"}])
+    exporter.save_metadata(
+        training_results=[{"fold": 1, "max_sp": 0.9, "keras_history": {"loss": [0.5]}}],
+        cv_df=cv_df,
+        kkt_result={
+            "integer_bits": w_bits,
+            "activation_bits": a_bits,
+            "input_bits": input_bits,
+            "weight_integer_bits": w_int_bits,
+            "continuous_bits": {"conv1d_1": 4.4, "dense_1": 3.6, "output_dense": 4.5},
+        },
+        extra_config={"rings_structure": {"PS": 2, "EM1": 16, "EM2": 2, "EM3": 2, "HAD1": 1, "HAD2": 1, "HAD3": 1}},
+    )
+
+    exported_map = export_csvs_for_existing_regions(str(tmp_path))
+    assert len(exported_map) == 1
+    csv_path = next(iter(exported_map.values()))["fa_workpoints_csv"]
+    df_wp = pd.read_csv(csv_path)
+    fold1_row = df_wp[df_wp["fold"].astype(str) == "1"].iloc[0]
+    assert float(fold1_row["fa_pct_at_pd_95"]) == pytest.approx(expected_fa_95, abs=1e-4)
+
+
+def test_plot_sp_constrained_optimization_panels(tmp_path):
+    """Verify double-panel KKT + bisection visualization renders cleanly from kkt_result metadata."""
+    from src.visualization import plot_sp_constrained_optimization_panels
+
+    kkt_result = {
+        "instance_fraction": 0.02,
+        "vu13p_instance_budget": {"LUT": 30070.64, "FF": 56774.66, "DSP": 204.8},
+        "c_coeffs": {"conv1d_1": 0.18, "dense_1": 0.34, "output_dense": 0.16},
+        "lut_base_2bit": 9348.0,
+        "layer_lut_curves": {
+            "conv1d_1": {str(b): float((b - 2) * 1400) for b in range(2, 9)},
+            "dense_1": {str(b): float((b - 2) * 1800) for b in range(2, 9)},
+            "output_dense": {str(b): float((b - 2) * 400) for b in range(2, 9)},
+        },
+        "continuous_bits": {"conv1d_1": 3.15, "dense_1": 3.60, "output_dense": 6.55},
+        "integer_bits": {"conv1d_1": 3, "dense_1": 3, "output_dense": 8},
+        "cv_confirmation": {"w_bits": {"conv1d_1": 3, "dense_1": 3, "output_dense": 8}},
+        "selection": {
+            "sp_tolerance": 0.001,
+            "chosen_budget_lut": 16766.0,
+            "reference_8bit": {"sp_val": 0.9904, "resources": {"LUT": 56505.0}},
+            "candidates": [
+                {"w_bits": {"conv1d_1": 8, "dense_1": 8, "output_dense": 8}, "sp_val": 0.9904, "resources": {"LUT": 56505.0}},
+                {"w_bits": {"conv1d_1": 3, "dense_1": 3, "output_dense": 8}, "sp_val": 0.9895, "resources": {"LUT": 15134.0}},
+                {"w_bits": {"conv1d_1": 3, "dense_1": 2, "output_dense": 8}, "sp_val": 0.9883, "resources": {"LUT": 12540.0}},
+            ],
+        },
+        "primal_dual_history": [
+            {"iteration": 1, "sp_val": 0.9895, "w_bits": {"conv1d_1": 3, "dense_1": 3, "output_dense": 8}, "resources": {"LUT": 15134.0}},
+            {"iteration": 2, "sp_val": 0.9883, "w_bits": {"conv1d_1": 3, "dense_1": 2, "output_dense": 8}, "resources": {"LUT": 12540.0}},
+        ],
+    }
+    out = tmp_path / "sp_panels.png"
+    res = plot_sp_constrained_optimization_panels(
+        kkt_result, save_path=str(out), title_prefix="IET=5, IETA=0, v1", pes_sigma_sp_pp=0.09
+    )
+    assert res == str(out)
+    assert out.is_file() and out.stat().st_size > 10_000
+
+

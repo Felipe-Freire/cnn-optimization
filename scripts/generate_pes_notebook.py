@@ -50,6 +50,10 @@ if not os.path.exists(os.path.join(repo_root, "src")):
 if repo_root not in sys.path:
     sys.path.insert(0, repo_root)
 
+os.environ["TF_USE_LEGACY_KERAS"] = "1"
+from src.device import select_device
+DEVICE = select_device()
+
 from functools import partial
 
 import numpy as np
@@ -73,22 +77,33 @@ from src.pes.data import DEFAULT_DATASET_PREFIX, dev_folds, layer_boundaries, lo
 # PARÂMETROS
 # ==============================================================================
 DATASET_PREFIX = DEFAULT_DATASET_PREFIX
-IET, IETA = 5, 0
+IET = int(os.environ.get("RINGER_IET", 5))
+IETA = int(os.environ.get("RINGER_IETA", 0))
+VERSION = int(os.environ.get("RINGER_VERSION", 2))
+V_TAG = f"v{VERSION}"
+N_RINGS = len(ring_layers(VERSION))
+VERSIONS = [VERSION] if VERSION == 0 else [0, VERSION]
 SEED = 42
 DATA_DIR = os.environ.get("RINGER_DATA_DIR", os.path.join(repo_root, "data"))
 RESULTS_DIR = os.environ.get("PES_RESULTS_DIR", os.path.join(repo_root, "results"))
 
 TIKHONOV_ALPHAS = np.logspace(-12, -1, 23)   # regularização relativa: eps = alpha * tr(C) / M
 D2_TOLERANCE = 1e-3                          # alpha adotado: maior alpha com d^2 >= (1 - 1e-3) d^2_pinv
-KS_V2 = list(range(1, 25))
 KS_V0 = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80, 99]
-LOGISTIC_PCD_MAX_V0 = 30                     # a PCD logística no v0 é sequencial (1 regressão por componente)
-N_FIT_RINGS = 6                              # anéis exibidos nos ajustes Gama/Beta
+if VERSION == 2:
+    KS_V = list(range(1, 25))
+elif VERSION == 1:
+    KS_V = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45, 49]
+else:
+    KS_V = KS_V0
+LOGISTIC_PCD_MAX_V = None if VERSION == 2 else 30  # a PCD logística é sequencial (1 regressão por componente)
+LOGISTIC_PCD_MAX_V0 = 30                           # a PCD logística no v0 é sequencial (1 regressão por componente)
+N_FIT_RINGS = 6                                    # anéis exibidos nos ajustes Gama/Beta
 
 pd.set_option("display.float_format", lambda v: f"{v:.4g}")
-out = {v: pes_export_dirs(v, RESULTS_DIR, DATASET_PREFIX, IET, IETA) for v in (0, 2)}
+out = {v: pes_export_dirs(v, RESULTS_DIR, DATASET_PREFIX, IET, IETA) for v in VERSIONS}
 print("Dados:", DATA_DIR)
-print("Saídas:", out[2].base_dir, "|", out[0].base_dir)
+print("Saídas:", out[VERSION].base_dir, "|", out[0].base_dir)
 """))
 
 # ------------------------------------------------------------------------------ Section 0
@@ -101,29 +116,31 @@ A alocação de bits é lida de `kkt_allocation_results.json` (`cv_confirmation.
 
 cells.append(nbf.v4.new_code_cell(r"""region = load_region(DATA_DIR, DATASET_PREFIX, IET, IETA, seed=SEED)
 summary = region.summary()
-expected = {"n_events": 77126, "n_holdout": 15426, "n_holdout_electrons": 7713}
 display(pd.DataFrame([summary]))
-for key, value in expected.items():
-    status = "ok" if summary[key] == value else f"DIFERENTE (esperado {value})"
-    print(f"{key}: {summary[key]:,} -> {status}")
+if (IET, IETA) == (5, 0):
+    expected = {"n_events": 77126, "n_holdout": 15426, "n_holdout_electrons": 7713}
+    for key, value in expected.items():
+        status = "ok" if summary[key] == value else f"DIFERENTE (esperado {value})"
+        print(f"{key}: {summary[key]:,} -> {status}")
 
-opt = load_optimization_artifacts(version=2, dataset_prefix=DATASET_PREFIX, iet=IET, ieta=IETA)
-print(f"\nAlocação confirmada na CV pareada: w = {opt.allocation_label} bits {opt.w_bits} | "
+opt = load_optimization_artifacts(version=VERSION, dataset_prefix=DATASET_PREFIX, iet=IET, ieta=IETA)
+print(f"\nAlocação confirmada na CV pareada ({V_TAG}): w = {opt.allocation_label} bits {opt.w_bits} | "
       f"ativações {opt.a_bits} | entrada {opt.input_bits} bits | confirmada: {opt.cv_confirmed}")
 display(opt.paired_cv)
 
-data = {v: region.split(v) for v in (0, 2)}
-layers = {v: ring_layers(v) for v in (0, 2)}
-bounds = {v: layer_boundaries(v) for v in (0, 2)}
-y_dev = data[2]["y_dev"]
+data = {v: region.split(v) for v in VERSIONS}
+layers = {v: ring_layers(v) for v in VERSIONS}
+bounds = {v: layer_boundaries(v) for v in VERSIONS}
+y_dev = data[VERSION]["y_dev"]
 folds = dev_folds(y_dev, seed=SEED)
 
-census = {f"v{v}": desc.event_sum_census(data[v]["X_dev"]) for v in (0, 2)}
+census = {f"v{v}": desc.event_sum_census(data[v]["X_dev"]) for v in VERSIONS}
 display(pd.DataFrame(census).T)
 
-with open(out[2].metadata("region_and_contract.json"), "w", encoding="utf-8") as f:
+with open(out[VERSION].metadata("region_and_contract.json"), "w", encoding="utf-8") as f:
     json.dump({"summary": summary, "event_sum_census": census, "allocation": opt.w_bits,
-               "activation_bits": opt.a_bits, "input_bits": opt.input_bits, "seed": SEED}, f, indent=2)
+               "activation_bits": opt.a_bits, "input_bits": opt.input_bits, "seed": SEED,
+               "iet": IET, "ieta": IETA, "version": VERSION}, f, indent=2)
 """))
 
 # ------------------------------------------------------------------------------ Section 1.1
@@ -134,22 +151,23 @@ cells.append(nbf.v4.new_markdown_cell(r"""# 1. Caracterização Estatística e R
 Para cada anel $i$ e classe ($\mathcal{H}_1$: elétrons, $\mathcal{H}_0$: jatos): média $\hat\mu_i$, variância $\hat\sigma_i^2$ ($n-1$), assimetria e curtose em excesso (estimadores corrigidos de viés), e as frações de eventos com $x_i = 0$ e $x_i < 0$. A fração $\pi_{0,i} = P(x_i \le 0)$ é a massa pontual do modelo *hurdle* da Seção 1.2: a Gama só tem suporte em $x > 0$, então os zeros (anéis vazios) e os negativos (ruído das células) ficam fora dela.
 """))
 
-cells.append(nbf.v4.new_code_cell(r"""moments = {v: desc.ring_moments(data[v]["X_dev"], y_dev, layers[v]) for v in (0, 2)}
-for v in (0, 2):
+cells.append(nbf.v4.new_code_cell(r"""moments = {v: desc.ring_moments(data[v]["X_dev"], y_dev, layers[v]) for v in VERSIONS}
+for v in VERSIONS:
     moments[v].to_csv(out[v].metadata("ring_moments.csv"), index=False)
 
-nonpos = moments[2].pivot(index=["ring", "layer"], columns="class", values="frac_nonpositive")
-print("Fração de eventos com x <= 0 por anel (v2):")
+nonpos = moments[VERSION].pivot(index=["ring", "layer"], columns="class", values="frac_nonpositive")
+print(f"Fração de eventos com x <= 0 por anel ({V_TAG}):")
 display(nonpos.T)
-print(f"Anéis da v2 com valores negativos: "
-      f"{sorted(moments[2].loc[moments[2]['frac_negative'] > 0, 'ring'].unique().tolist())}")
+print(f"Anéis da {V_TAG} com valores negativos: "
+      f"{sorted(moments[VERSION].loc[moments[VERSION]['frac_negative'] > 0, 'ring'].unique().tolist())}")
 
-plots.plot_event_census(moments[2], bounds[2], "Massa em zero e valores negativos por anel - v2 (25 anéis)",
-                        save_path=out[2].plot("ring_census_v2.png"), show=True)
-plots.plot_ring_moments(moments[2], bounds[2], "Momentos amostrais por anel - v2 (25 anéis)",
-                        save_path=out[2].plot("ring_moments_v2.png"), show=True)
-plots.plot_ring_moments(moments[0], bounds[0], "Momentos amostrais por anel - v0 (100 anéis)",
-                        save_path=out[0].plot("ring_moments_v0.png"), show=True)
+plots.plot_event_census(moments[VERSION], bounds[VERSION], f"Massa em zero e valores negativos por anel - {V_TAG} ({N_RINGS} anéis)",
+                        save_path=out[VERSION].plot(f"ring_census_{V_TAG}.png"), show=True)
+plots.plot_ring_moments(moments[VERSION], bounds[VERSION], f"Momentos amostrais por anel - {V_TAG} ({N_RINGS} anéis)",
+                        save_path=out[VERSION].plot(f"ring_moments_{V_TAG}.png"), show=True)
+if VERSION != 0:
+    plots.plot_ring_moments(moments[0], bounds[0], "Momentos amostrais por anel - v0 (100 anéis)",
+                            save_path=out[0].plot("ring_moments_v0.png"), show=True)
 """))
 
 # ------------------------------------------------------------------------------ Section 1.2
@@ -163,8 +181,8 @@ Modelo *hurdle* por anel: $p(x) = \pi_0\,\delta(x) + (1-\pi_0)\,f(x;\boldsymbol\
 Com $\sim 3 \times 10^4$ eventos por classe, o *p*-valor do teste KS rejeita qualquer família (e, com parâmetros estimados nos mesmos dados, nem é calibrado), por isso a comparação usa a distância KS $D$ e o AIC (as duas famílias têm 2 parâmetros e são ajustadas aos mesmos eventos).
 """))
 
-cells.append(nbf.v4.new_code_cell(r"""fits = desc.fit_ring_distributions(data[2]["X_dev"], y_dev, layers[2])
-fits.to_csv(out[2].metadata("ring_distribution_fits.csv"), index=False)
+cells.append(nbf.v4.new_code_cell(r"""fits = desc.fit_ring_distributions(data[VERSION]["X_dev"], y_dev, layers[VERSION])
+fits.to_csv(out[VERSION].metadata("ring_distribution_fits.csv"), index=False)
 
 cols = ["ring", "layer", "class", "pi0", "gamma_k_mom", "gamma_k_mle", "gamma_theta_mle", "gamma_ks",
         "beta_a_mle", "beta_b_mle", "beta_ks", "best_family"]
@@ -172,12 +190,12 @@ display(fits[cols])
 print("Família de menor AIC por classe:")
 display(fits.groupby(["class", "best_family"]).size().unstack(fill_value=0))
 
-disc_v2 = desc.ring_discrimination(data[2]["X_dev"], y_dev, layers[2])
-top_rings = disc_v2.sort_values("gini", ascending=False)["ring"].head(N_FIT_RINGS).tolist()
-names = [f"anel {r} ({layers[2][r]})" for r in top_rings]
-plots.plot_ring_fits(data[2]["X_dev"], y_dev, fits, top_rings, names,
-                     "Parte positiva dos anéis mais discriminantes da v2: Gama e Beta (MV)",
-                     save_path=out[2].plot("ring_gamma_beta_fits_v2.png"), show=True)
+disc_v = desc.ring_discrimination(data[VERSION]["X_dev"], y_dev, layers[VERSION])
+top_rings = disc_v.sort_values("gini", ascending=False)["ring"].head(N_FIT_RINGS).tolist()
+names = [f"anel {r} ({layers[VERSION][r]})" for r in top_rings]
+plots.plot_ring_fits(data[VERSION]["X_dev"], y_dev, fits, top_rings, names,
+                     f"Parte positiva dos anéis mais discriminantes da {V_TAG}: Gama e Beta (MV)",
+                     save_path=out[VERSION].plot(f"ring_gamma_beta_fits_{V_TAG}.png"), show=True)
 """))
 
 # ------------------------------------------------------------------------------ Section 1.3
@@ -187,7 +205,7 @@ Correlação de Pearson por classe. A restrição $\sum_i x_i = 1$ força correl
 """))
 
 cells.append(nbf.v4.new_code_cell(r"""corr = {}
-for v in (2, 0):
+for v in ([VERSION] if VERSION == 0 else [VERSION, 0]):
     X = data[v]["X_dev"]
     corr[v] = {"Elétrons ($\\mathcal{H}_1$)": desc.correlation_matrix(X[y_dev == 1]),
                "Jatos ($\\mathcal{H}_0$)": desc.correlation_matrix(X[y_dev == 0])}
@@ -210,7 +228,7 @@ pois o termo de $\mathbf{u}_M = \mathbf{1}/\sqrt{M}$ tem numerador nulo. A regul
 """))
 
 cells.append(nbf.v4.new_code_cell(r"""cond_rows, sweeps, alpha_chosen = [], {}, {}
-for v in (2, 0):
+for v in ([VERSION] if VERSION == 0 else [VERSION, 0]):
     X = data[v]["X_dev"]
     C1, C0 = cov.class_covariances(X, y_dev)
     Cp = cov.pooled_covariance(X, y_dev)
@@ -234,7 +252,7 @@ for v in (2, 0):
         save_path=out[v].plot(f"covariance_conditioning_v{v}.png"), show=True)
 
 cond_df = pd.DataFrame(cond_rows)
-cond_df.to_csv(out[2].metadata("covariance_conditioning.csv"), index=False)
+cond_df.to_csv(out[VERSION].metadata("covariance_conditioning.csv"), index=False)
 display(cond_df)
 ALPHA = alpha_chosen
 """))
@@ -245,16 +263,17 @@ cells.append(nbf.v4.new_markdown_cell(r"""## 1.5 Poder de Discriminação de Cad
 A `v2` mantém os primeiros $1/4$ dos anéis de cada camada (os mais internos). Medimos a separação univariada de cada um dos 100 anéis — $|2\,\mathrm{AUC} - 1|$, razão de Fisher $(\mu_e - \mu_j)^2/(\sigma_e^2 + \sigma_j^2)$ e distância KS — e verificamos onde caem os anéis mantidos.
 """))
 
-cells.append(nbf.v4.new_code_cell(r"""v2_idx = version_indices_in_v0(2)
+cells.append(nbf.v4.new_code_cell(r"""v_idx = version_indices_in_v0(VERSION)
 disc_v0 = desc.ring_discrimination(data[0]["X_dev"], y_dev, layers[0])
-disc_v0["kept_in_v2"] = disc_v0["ring"].isin(v2_idx)
+disc_v0[f"kept_in_{V_TAG}"] = disc_v0["ring"].isin(v_idx)
 disc_v0.to_csv(out[0].metadata("ring_discrimination_v0.csv"), index=False)
-disc_v2.to_csv(out[2].metadata("ring_discrimination_v2.csv"), index=False)
+disc_v.to_csv(out[VERSION].metadata(f"ring_discrimination_{V_TAG}.csv"), index=False)
 
-top25 = disc_v0.nsmallest(25, "rank_gini")
-print(f"Dos 25 anéis mais discriminantes do v0 (|2 AUC - 1|), {int(top25['kept_in_v2'].sum())} estão na v2.")
-display(top25[["ring", "layer", "gini", "fisher_ratio", "ks", "kept_in_v2"]])
-plots.plot_ring_discrimination(disc_v0, v2_idx, bounds[0], "Discriminação univariada dos 100 anéis (v0) e anéis mantidos na v2",
+top_k = disc_v0.nsmallest(N_RINGS, "rank_gini")
+print(f"Dos {N_RINGS} anéis mais discriminantes do v0 (|2 AUC - 1|), {int(top_k[f'kept_in_{V_TAG}'].sum())} estão na {V_TAG}.")
+display(top_k[["ring", "layer", "gini", "fisher_ratio", "ks", f"kept_in_{V_TAG}"]])
+plots.plot_ring_discrimination(disc_v0, v_idx, bounds[0], f"Discriminação univariada dos 100 anéis (v0) e anéis mantidos na {V_TAG}",
+                               highlight_label=f"anéis mantidos na {V_TAG}",
                                save_path=out[0].plot("ring_discrimination_v0.png"), show=True)
 """))
 
@@ -269,7 +288,8 @@ Para cada $k$, um discriminante de Fisher é ajustado nas $k$ componentes do tre
 """))
 
 cells.append(nbf.v4.new_code_cell(r"""curves, summaries = {}, {}
-for v, ks, logistic_max in [(2, KS_V2, None), (0, KS_V0, LOGISTIC_PCD_MAX_V0)]:
+run_specs = [(VERSION, KS_V, LOGISTIC_PCD_MAX_V)] if VERSION == 0 else [(VERSION, KS_V, LOGISTIC_PCD_MAX_V), (0, KS_V0, LOGISTIC_PCD_MAX_V0)]
+for v, ks, logistic_max in run_specs:
     fitters = {
         "PCA": red.fit_pca,
         "PCD (Fisher)": partial(red.fit_pcd_fisher, alpha=ALPHA[v]),
@@ -281,18 +301,18 @@ for v, ks, logistic_max in [(2, KS_V2, None), (0, KS_V0, LOGISTIC_PCD_MAX_V0)]:
     summaries[v] = red.summarize_folds(curves[v], ["method", "k"])
 
 full = pd.concat([red.evaluate_representations({f"v{v}": (data[v]["X_dev"], None, None)}, y_dev, folds, alpha=ALPHA[v])
-                  for v in (0, 2)])
+                  for v in VERSIONS])
 full_sp = full.groupby("representation")["sp_eval"].mean()
-panel_name = {2: "v2 (25 anéis)", 0: "v0 (100 anéis)"}
-panels = {panel_name[v]: summaries[v] for v in (2, 0)}
-reference = {panel_name[v]: full_sp[f"v{v}"] for v in (2, 0)}
-plots.plot_reduction_curves(summaries[2], panels, "Fisher sobre as k primeiras componentes: PCA × PCD (5 folds)",
-                            reference=reference, save_path=out[2].plot("reduction_sp_vs_k.png"), show=True)
-plots.plot_reduction_curves(summaries[2], panels, "Fisher sobre as k primeiras componentes: deflexão d² na validação",
+panel_name = {v: f"v{v} ({len(layers[v])} anéis)" for v in VERSIONS}
+panels = {panel_name[v]: summaries[v] for v in ([VERSION] if VERSION == 0 else [VERSION, 0])}
+reference = {panel_name[v]: full_sp[f"v{v}"] for v in VERSIONS}
+plots.plot_reduction_curves(summaries[VERSION], panels, "Fisher sobre as k primeiras componentes: PCA × PCD (5 folds)",
+                            reference=reference, save_path=out[VERSION].plot("reduction_sp_vs_k.png"), show=True)
+plots.plot_reduction_curves(summaries[VERSION], panels, "Fisher sobre as k primeiras componentes: deflexão d² na validação",
                             metric="d2_eval", ylabel="Deflexão $d^2$ na validação", scale=1.0,
-                            save_path=out[2].plot("reduction_d2_vs_k.png"), show=True)
+                            save_path=out[VERSION].plot("reduction_d2_vs_k.png"), show=True)
 
-for v in (2, 0):
+for v in ([VERSION] if VERSION == 0 else [VERSION, 0]):
     s = summaries[v]
     for method, d in s.groupby("method", sort=False):
         target = 0.99 * reference[panel_name[v]]
@@ -300,10 +320,10 @@ for v in (2, 0):
         print(f"v{v} | {method:16s}: SP(k=1) = {d.iloc[0]['sp_eval_mean']*100:.2f}% | "
               f"menor k com 99% do SP de todos os anéis: {int(reach.min()) if len(reach) else '—'}")
 
-pca2, pcd2 = red.fit_pca(data[2]["X_dev"]), red.fit_pcd_fisher(data[2]["X_dev"], y_dev, alpha=ALPHA[2])
-plots.plot_component_scores({"PCA (v2)": pca2.score, "PCD Fisher (v2)": pcd2.score},
-                            {"PCA (v2)": pca2.score_name, "PCD Fisher (v2)": pcd2.score_name},
-                            "O que cada método maximiza", save_path=out[2].plot("component_scores_v2.png"), show=True)
+pca_v, pcd_v = red.fit_pca(data[VERSION]["X_dev"]), red.fit_pcd_fisher(data[VERSION]["X_dev"], y_dev, alpha=ALPHA[VERSION])
+plots.plot_component_scores({f"PCA ({V_TAG})": pca_v.score, f"PCD Fisher ({V_TAG})": pcd_v.score},
+                            {f"PCA ({V_TAG})": pca_v.score_name, f"PCD Fisher ({V_TAG})": pcd_v.score_name},
+                            "O que cada método maximiza", save_path=out[VERSION].plot(f"component_scores_{V_TAG}.png"), show=True)
 """))
 
 # ------------------------------------------------------------------------------ Section 1.7
@@ -325,23 +345,23 @@ Representações:
 A linha tracejada é o SP de validação da CNN1D FP32 nos mesmos *folds* (`paired_cv_comparison.csv` do notebook 01). Esse SP usa o joelho da **própria** validação, o que o favorece frente aos detectores lineares, cujo limiar vem do treino.
 """))
 
-cells.append(nbf.v4.new_code_cell(r"""X0_v2 = data[0]["X_dev"][:, v2_idx]
-frac_kept = X0_v2.sum(axis=1, keepdims=True)
-print(f"Fração da energia (100 anéis) nos 25 anéis da v2: elétrons {frac_kept[y_dev == 1].mean():.3f} ± {frac_kept[y_dev == 1].std():.3f} | "
+cells.append(nbf.v4.new_code_cell(r"""X0_v = data[0]["X_dev"][:, v_idx]
+frac_kept = X0_v.sum(axis=1, keepdims=True)
+print(f"Fração da energia (100 anéis) nos {N_RINGS} anéis da {V_TAG}: elétrons {frac_kept[y_dev == 1].mean():.3f} ± {frac_kept[y_dev == 1].std():.3f} | "
       f"jatos {frac_kept[y_dev == 0].mean():.3f} ± {frac_kept[y_dev == 0].std():.3f}")
 
 reps = {
     "v0 completo (100)": (data[0]["X_dev"], None, None),
-    "v2 nativo (25)": (data[2]["X_dev"], None, None),
-    "v0 fatiado como v2 (25, sem renormalizar)": (X0_v2, None, None),
-    "v2 nativo + fração mantida (26)": (np.hstack([data[2]["X_dev"], frac_kept]), None, None),
-    "PCA-25 do v0": (data[0]["X_dev"], red.fit_pca, 25),
-    "PCD-25 (Fisher) do v0": (data[0]["X_dev"], partial(red.fit_pcd_fisher, alpha=ALPHA[0]), 25),
+    f"{V_TAG} nativo ({N_RINGS})": (data[VERSION]["X_dev"], None, None),
+    f"v0 fatiado como {V_TAG} ({N_RINGS}, sem renormalizar)": (X0_v, None, None),
+    f"{V_TAG} nativo + fração mantida ({N_RINGS + 1})": (np.hstack([data[VERSION]["X_dev"], frac_kept]), None, None),
+    f"PCA-{N_RINGS} do v0": (data[0]["X_dev"], red.fit_pca, N_RINGS),
+    f"PCD-{N_RINGS} (Fisher) do v0": (data[0]["X_dev"], partial(red.fit_pcd_fisher, alpha=ALPHA[0]), N_RINGS),
 }
 rep_df = red.evaluate_representations(reps, y_dev, folds, alpha=ALPHA[0], classifiers=("Fisher", "Logística"))
 rep_summary = red.summarize_folds(rep_df, ["representation", "classifier"], metrics=("sp_eval", "auc_eval", "d2_eval", "d2_train"))
-rep_df.to_csv(out[0].metadata("representations_25d_folds.csv"), index=False)
-rep_summary.to_csv(out[0].metadata("representations_25d_summary.csv"), index=False)
+rep_df.to_csv(out[0].metadata(f"representations_{N_RINGS}d_folds.csv"), index=False)
+rep_summary.to_csv(out[0].metadata(f"representations_{N_RINGS}d_summary.csv"), index=False)
 
 cnn_sp = opt.paired_cv[["sp_val_fp32", "sp_val_u8", "sp_val_kkt"]].agg(["mean", "std"])
 print("CNN1D do notebook 01 (mesmos folds, joelho na própria validação) [%]:")
@@ -350,7 +370,7 @@ display(rep_summary.pivot(index="representation", columns="classifier", values="
 plots.plot_representation_comparison(
     rep_summary, "Detectores lineares em representações dos anéis (5 folds)",
     references={"CNN1D FP32": float(cnn_sp.loc["mean", "sp_val_fp32"])},
-    save_path=out[0].plot("representations_25d.png"), show=True)
+    save_path=out[0].plot(f"representations_{N_RINGS}d.png"), show=True)
 """))
 
 # ------------------------------------------------------------------------------ Summary
@@ -360,21 +380,21 @@ cells.append(nbf.v4.new_markdown_cell(r"""## 1.8 Síntese da Caracterização
 cells.append(nbf.v4.new_code_cell(r"""best = fits.groupby(["class", "best_family"]).size().unstack(fill_value=0).to_dict()
 summary_characterization = {
     "event_sum_census": census,
-    "rings_with_negative_values_v2": sorted(moments[2].loc[moments[2]["frac_negative"] > 0, "ring"].unique().tolist()),
+    f"rings_with_negative_values_{V_TAG}": sorted(moments[VERSION].loc[moments[VERSION]["frac_negative"] > 0, "ring"].unique().tolist()),
     "best_family_counts": best,
     "covariance": cond_df.to_dict(orient="records"),
     "tikhonov_alpha": ALPHA,
-    "d2_pinv": {f"v{v}": float(sweeps[v]["d2_pinv"].iloc[0]) for v in (0, 2)},
-    "top25_v0_rings_kept_in_v2": int(top25["kept_in_v2"].sum()),
+    "d2_pinv": {f"v{v}": float(sweeps[v]["d2_pinv"].iloc[0]) for v in VERSIONS},
+    f"top{N_RINGS}_v0_rings_kept_in_{V_TAG}": int(top_k[f"kept_in_{V_TAG}"].sum()),
     "fisher_sp_all_rings": {k: float(v) for k, v in full_sp.items()},
-    "energy_fraction_in_v2_rings": {"electron": float(frac_kept[y_dev == 1].mean()), "jet": float(frac_kept[y_dev == 0].mean())},
+    f"energy_fraction_in_{V_TAG}_rings": {"electron": float(frac_kept[y_dev == 1].mean()), "jet": float(frac_kept[y_dev == 0].mean())},
     "cnn_sp_val_same_folds": {k: float(v) for k, v in cnn_sp.loc["mean"].items()},
-    "representations_25d": rep_summary.to_dict(orient="records"),
+    f"representations_{N_RINGS}d": rep_summary.to_dict(orient="records"),
 }
-with open(out[2].metadata("pes_characterization_summary.json"), "w", encoding="utf-8") as f:
+with open(out[VERSION].metadata("pes_characterization_summary.json"), "w", encoding="utf-8") as f:
     json.dump(summary_characterization, f, indent=2, default=float)
-print(json.dumps({k: summary_characterization[k] for k in ["tikhonov_alpha", "d2_pinv", "top25_v0_rings_kept_in_v2", "fisher_sp_all_rings",
-                                    "energy_fraction_in_v2_rings", "cnn_sp_val_same_folds"]},
+print(json.dumps({k: summary_characterization[k] for k in ["tikhonov_alpha", "d2_pinv", f"top{N_RINGS}_v0_rings_kept_in_{V_TAG}", "fisher_sp_all_rings",
+                                    f"energy_fraction_in_{V_TAG}_rings", "cnn_sp_val_same_folds"]},
                  indent=2, default=float))
 """))
 
@@ -400,15 +420,15 @@ Detectores de referência, cada um nas duas entradas da Seção 1.7 (**v2 nativa
 cells.append(nbf.v4.new_markdown_cell(r"""## 2.1 Avaliação no *Holdout*
 """))
 
-cells.append(nbf.v4.new_code_cell(r"""y_ho = data[2]["y_holdout"]
+cells.append(nbf.v4.new_code_cell(r"""y_ho = data[VERSION]["y_holdout"]
 INPUTS = {
-    "v2 nativa": (data[2]["X_dev"], data[2]["X_holdout"]),
-    "v2 normalizada sobre 100 anéis": (data[0]["X_dev"][:, v2_idx], data[0]["X_holdout"][:, v2_idx]),
+    f"{V_TAG} nativa": (data[VERSION]["X_dev"], data[VERSION]["X_holdout"]),
+    f"{V_TAG} normalizada sobre 100 anéis": (data[0]["X_dev"][:, v_idx], data[0]["X_holdout"][:, v_idx]),
 }
 ref_fitters = {
-    "Fisher": partial(det.fit_fisher, alpha=ALPHA[2]),
+    "Fisher": partial(det.fit_fisher, alpha=ALPHA[VERSION]),
     "Logística": det.fit_logistic,
-    "QDA": partial(det.fit_qda, alpha=ALPHA[2]),
+    "QDA": partial(det.fit_qda, alpha=ALPHA[VERSION]),
 }
 FAMILY = {"Fisher": "Linear", "Logística": "Linear", "QDA": "Quadrático"}
 ref_detectors = {f"{clf} | {inp}": (Xd, Xh, fit) for inp, (Xd, Xh) in INPUTS.items() for clf, fit in ref_fitters.items()}
@@ -422,19 +442,19 @@ ref_summary = (knee_all.groupby(["detector", "n_macs"], sort=False)[["sp_holdout
 ref_summary.columns = [f"{m}_{s}" for m, s in ref_summary.columns]
 ref_summary = ref_summary.reset_index()
 ref_summary["family"] = [FAMILY.get(d.split(" | ")[0], "CNN1D") for d in ref_summary["detector"]]
-knee_all.to_csv(out[2].evaluation("holdout_detectors_per_fold.csv"), index=False)
-ref_summary.to_csv(out[2].evaluation("holdout_detectors_summary.csv"), index=False)
+knee_all.to_csv(out[VERSION].evaluation("holdout_detectors_per_fold.csv"), index=False)
+ref_summary.to_csv(out[VERSION].evaluation("holdout_detectors_summary.csv"), index=False)
 
 show_cols = ["detector", "n_macs", "sp_holdout_mean", "sp_holdout_std", "pd_holdout_mean", "fa_holdout_mean", "d_eq_holdout_mean"]
 display(ref_summary[show_cols].assign(**{c: ref_summary[c] * 100 for c in show_cols[2:6]}).round(3))
 
 paired = pd.concat([bm.paired_against(knee_all, "CNN1D FP32"), bm.paired_against(knee_all, kkt_label)], ignore_index=True)
-paired.to_csv(out[2].evaluation("holdout_paired_vs_cnn.csv"), index=False)
+paired.to_csv(out[VERSION].evaluation("holdout_paired_vs_cnn.csv"), index=False)
 print("Diferença pareada de SP no holdout (detector − referência), em p.p. (5 folds):")
 display(paired.assign(mean=paired["mean"] * 100, std=paired["std"] * 100, se=paired["se"] * 100).round(3))
 
 plots.plot_detector_comparison(ref_summary, "Detectores de referência × CNN1D no holdout (protocolo do notebook 01)",
-                               save_path=out[2].plot("holdout_detectors_sp.png"), show=True)
+                               save_path=out[VERSION].plot("holdout_detectors_sp.png"), show=True)
 """))
 
 cells.append(nbf.v4.new_markdown_cell(r"""## 2.2 ROC Teórica × Empírica do Detector de Fisher
@@ -446,10 +466,10 @@ cells.append(nbf.v4.new_code_cell(r"""PFA_GRID = np.logspace(-3, np.log10(0.3), 
 d_model = {inp: float(np.sqrt(np.mean([m.d2 for m in ev.models[f"Fisher | {inp}"]]))) for inp in INPUTS}
 roc_panels = {inp: {clf: ev.mean_roc(f"{clf} | {inp}", y_ho, PFA_GRID) for clf in ref_fitters} for inp in INPUTS}
 kkt_rows = cnn_ref[cnn_ref["detector"] == kkt_label]
-cnn_points = {"v2 nativa": {f"{kkt_label} (joelho, 5 folds)": (kkt_rows["fa_holdout"].to_numpy(), kkt_rows["pd_holdout"].to_numpy())}}
+cnn_points = {f"{V_TAG} nativa": {f"{kkt_label} (joelho, 5 folds)": (kkt_rows["fa_holdout"].to_numpy(), kkt_rows["pd_holdout"].to_numpy())}}
 plots.plot_roc_theory(roc_panels, PFA_GRID, d_model, cnn_points,
                       "ROC no holdout: detectores de referência e a ROC gaussiana $Q(Q^{-1}(P_{FA}) - d)$",
-                      save_path=out[2].plot("roc_theory_vs_empirical.png"), show=True)
+                      save_path=out[VERSION].plot("roc_theory_vs_empirical.png"), show=True)
 
 rows = []
 for inp in INPUTS:
@@ -461,7 +481,7 @@ for inp in INPUTS:
                      "P_D logística (holdout)": float(roc_panels[inp]["Logística"][0][i]),
                      "P_D QDA (holdout)": float(roc_panels[inp]["QDA"][0][i])})
 theory_df = pd.DataFrame(rows)
-theory_df.to_csv(out[2].evaluation("roc_theory_vs_empirical.csv"), index=False)
+theory_df.to_csv(out[VERSION].evaluation("roc_theory_vs_empirical.csv"), index=False)
 display(theory_df.round(4))
 """))
 
@@ -484,23 +504,23 @@ for inp in INPUTS:
                            "assimetria H1": float(sstats.skew(s_ho[y_ho == 1])), "assimetria H0": float(sstats.skew(s_ho[y_ho == 0])),
                            "curtose H1": float(sstats.kurtosis(s_ho[y_ho == 1])), "curtose H0": float(sstats.kurtosis(s_ho[y_ho == 0]))})
 gauss_df = pd.DataFrame(gauss_rows)
-gauss_df.to_csv(out[2].evaluation("fisher_statistic_gaussianity.csv"), index=False)
+gauss_df.to_csv(out[VERSION].evaluation("fisher_statistic_gaussianity.csv"), index=False)
 display(gauss_df.groupby("entrada", sort=False).mean(numeric_only=True).drop(columns="fold").round(3))
 
 fold1 = {inp: (y_ho, ev.holdout_scores[f"Fisher | {inp}"][0], det.fit_binormal(y_ho, ev.holdout_scores[f"Fisher | {inp}"][0]))
          for inp in INPUTS}
 plots.plot_statistic_distributions({f"Fisher, {inp}": v for inp, v in fold1.items()},
                                    "Estatística de Fisher no holdout sob $\\mathcal{H}_1$ e $\\mathcal{H}_0$ (fold 1)",
-                                   save_path=out[2].plot("fisher_statistic_distributions.png"), show=True)
+                                   save_path=out[VERSION].plot("fisher_statistic_distributions.png"), show=True)
 
 n1_ho, n0_ho = int(np.sum(y_ho == 1)), int(np.sum(y_ho == 0))
 deq_panels = {inp: {clf: det.equivalent_d_curve(roc_panels[inp][clf][0], PFA_GRID, n1_ho, n0_ho) for clf in ref_fitters}
               for inp in INPUTS}
 binormal_curves = {inp: fold1[inp][2].equivalent_d(PFA_GRID) for inp in INPUTS}
-deq_points = {"v2 nativa": {f"{kkt_label} (joelho, 5 folds)": (kkt_rows["fa_holdout"].to_numpy(), kkt_rows["d_eq_holdout"].to_numpy())}}
+deq_points = {f"{V_TAG} nativa": {f"{kkt_label} (joelho, 5 folds)": (kkt_rows["fa_holdout"].to_numpy(), kkt_rows["d_eq_holdout"].to_numpy())}}
 plots.plot_equivalent_d_curves(deq_panels, PFA_GRID, d_model, binormal_curves, deq_points,
                                "$d$ equivalente ao longo da ROC no holdout",
-                               save_path=out[2].plot("equivalent_d_along_roc.png"), show=True)
+                               save_path=out[VERSION].plot("equivalent_d_along_roc.png"), show=True)
 """))
 
 cells.append(nbf.v4.new_markdown_cell(r"""## 2.4 *Working Points* do ATLAS (Tight 96 %, Medium 97,5 %, Loose 98,5 %)
@@ -509,8 +529,8 @@ Para cada *fold*, o limiar de cada *working point* é o maior limiar que mantém
 """))
 
 cells.append(nbf.v4.new_code_cell(r"""wp = ev.working_point_summary()
-wp.to_csv(out[2].evaluation("working_points_detectors.csv"), index=False)
-ev.working_points.to_csv(out[2].evaluation("working_points_detectors_per_fold.csv"), index=False)
+wp.to_csv(out[VERSION].evaluation("working_points_detectors.csv"), index=False)
+ev.working_points.to_csv(out[VERSION].evaluation("working_points_detectors_per_fold.csv"), index=False)
 wp_table = wp.pivot(index="detector", columns="working_point", values="fa_holdout_mean")[list(WORKING_POINTS)] * 100
 pd_table = wp.pivot(index="detector", columns="working_point", values="pd_holdout_mean")[list(WORKING_POINTS)] * 100
 print("P_FA no holdout [%] (média dos 5 folds):")
@@ -537,7 +557,7 @@ summary_detection = {
     "fisher_sigma0_over_sigma1": gauss_df.groupby("entrada")["sigma0/sigma1"].mean().to_dict(),
     "fa_working_points_pct": wp_table.round(4).to_dict(),
 }
-with open(out[2].metadata("pes_detection_summary.json"), "w", encoding="utf-8") as f:
+with open(out[VERSION].metadata("pes_detection_summary.json"), "w", encoding="utf-8") as f:
     json.dump(summary_detection, f, indent=2, default=float)
 print(json.dumps({k: summary_detection[k] for k in ["d_model", "best_linear_per_input", "nonlinear_gain_sp_pp",
                                        "quantization_retention_sp_pp", "fisher_sigma0_over_sigma1"]}, indent=2, default=float))
@@ -553,23 +573,23 @@ O notebook 01 exporta as métricas por *fold*, mas não as saídas de cada model
 Cada treino ressemeia Python/NumPy/TensorFlow com determinismo de operações, então na mesma máquina o resultado é reprodutível. Entre máquinas diferentes, os *kernels* oneDNN da CPU arredondam de forma diferente: os FP32 reproduzem o notebook 01 a $\sim 10^{-6}$, e os modelos quantizados, onde um peso perto de uma fronteira de quantização pode mudar de nível, ficam a até $\sim 0{,}1$ p.p. A tabela abaixo mostra a diferença; **todos os números da CNN1D desta seção vêm das previsões reproduzidas**, de forma autoconsistente.
 """))
 
-cells.append(nbf.v4.new_code_cell(r"""d32 = region.split(2, dtype=np.float32)          # entradas exatas do notebook 01
+cells.append(nbf.v4.new_code_cell(r"""d32 = region.split(VERSION, dtype=np.float32)          # entradas exatas do notebook 01
 pred_cfg = prediction_config(d32["X_dev"], d32["X_holdout"], opt.w_bits, opt.a_bits, opt.input_bits,
                              opt.qat["learning_rate"], opt.qat.get("max_loss_ratio"), EPOCHS_CV, SEED, len(folds))
 pred, from_cache = load_or_reproduce(
-    out[2].evaluation("cnn_predictions.npz"), pred_cfg,
+    out[VERSION].evaluation("cnn_predictions.npz"), pred_cfg,
     dict(X_dev=d32["X_dev"], y_dev=d32["y_dev"], X_holdout=d32["X_holdout"], folds=folds, w_bits=opt.w_bits,
          a_bits=opt.a_bits, input_bits=opt.input_bits, qat_learning_rate=opt.qat["learning_rate"],
-         max_loss_ratio=opt.qat.get("max_loss_ratio"), epochs=EPOCHS_CV, seed=SEED))
+         max_loss_ratio=opt.qat.get("max_loss_ratio"), epochs=EPOCHS_CV, seed=SEED, version=VERSION))
 print("Previsões da CNN1D:", "cache" if from_cache else "retreinadas")
 repro = reproduction_check(pred, y_dev, y_ho, folds, opt.paired_cv)
-repro.to_csv(out[2].evaluation("cnn_reproduction_check.csv"), index=False)
+repro.to_csv(out[VERSION].evaluation("cnn_reproduction_check.csv"), index=False)
 display(repro.assign(**{c: repro[c] * 100 for c in repro.columns if c.startswith(("sp_", "abs_"))}).round(4))
 print(f"Maior diferença para o notebook 01: validação {repro['abs_diff_val'].max() * 100:.3f} p.p. | "
       f"holdout {repro['abs_diff_holdout'].max() * 100:.3f} p.p.")
 
 CNN_NAMES = {"fp32": "CNN1D FP32", "u8": "CNN1D 8 bits", "kkt": kkt_label}
-LINEAR_REFS = ["Logística | v2 nativa", "Fisher | v2 nativa", "Logística | v2 normalizada sobre 100 anéis"]
+LINEAR_REFS = [f"Logística | {V_TAG} nativa", f"Fisher | {V_TAG} nativa", f"Logística | {V_TAG} normalizada sobre 100 anéis"]
 SCORES = {name: {"val": pred.val_scores[key], "holdout": pred.holdout_scores[key], "n_macs": opt.cnn_macs, "family": "CNN1D"}
           for key, name in CNN_NAMES.items()}
 for name in LINEAR_REFS:
@@ -605,7 +625,7 @@ for name, sc in SCORES.items():
             unc_rows.append({"model": name, "family": sc["family"], "fold": k, "operating_point": op,
                              **unc.metric_uncertainty(y_ho, s_ho, THRESHOLDS[name][k - 1][op], seed=k)})
 unc_df = pd.DataFrame(unc_rows)
-unc_df.to_csv(out[2].evaluation("holdout_uncertainty_per_fold.csv"), index=False)
+unc_df.to_csv(out[VERSION].evaluation("holdout_uncertainty_per_fold.csv"), index=False)
 
 knee = unc_df[unc_df["operating_point"] == "Joelho"]
 comp_rows = []
@@ -615,12 +635,12 @@ for name, g in knee.groupby("model", sort=False):
                       "sp_std_bayes": g["sp_std_bayes"].mean(), "sp_std_boot": g["sp_std_boot"].mean(),
                       "pd_mean": g["pd"].mean(), "fa_mean": g["fa"].mean()})
 sp_unc = pd.DataFrame(comp_rows)
-sp_unc.to_csv(out[2].evaluation("holdout_sp_uncertainty_summary.csv"), index=False)
+sp_unc.to_csv(out[VERSION].evaluation("holdout_sp_uncertainty_summary.csv"), index=False)
 pp = ["sp_mean", "sigma_folds", "sigma_sampling", "se_mean", "sp_std_bayes", "sp_std_boot", "pd_mean", "fa_mean"]
 print("SP no joelho (limiar da validação), média dos 5 folds e componentes de incerteza [p.p.]:")
 display(sp_unc.assign(**{c: sp_unc[c] * 100 for c in pp}).round(3))
 plots.plot_sp_uncertainty(sp_unc, knee, "SP no holdout: amostragem do holdout × variação entre folds",
-                          save_path=out[2].plot("holdout_sp_uncertainty.png"), show=True)
+                          save_path=out[VERSION].plot("holdout_sp_uncertainty.png"), show=True)
 """))
 
 cells.append(nbf.v4.new_markdown_cell(r"""## 3.3 *Working Points* da CNN1D e Posteriori de $P_{FA}$ nas Caudas da ROC
@@ -632,20 +652,20 @@ cells.append(nbf.v4.new_code_cell(r"""wp_df = unc_df[unc_df["operating_point"].i
 wp_all = (wp_df.groupby(["model", "operating_point"], sort=False)
           .agg(pd_holdout=("pd", "mean"), fa_holdout=("fa", "mean"), fa_std_folds=("fa", "std"),
                fa_ci_low=("fa_ci_low", "mean"), fa_ci_high=("fa_ci_high", "mean"), k0=("k0", "mean")).reset_index())
-wp_all.to_csv(out[2].evaluation("working_points_all_models.csv"), index=False)
+wp_all.to_csv(out[VERSION].evaluation("working_points_all_models.csv"), index=False)
 print("P_FA no holdout [%] por working point (média dos 5 folds; limiar da validação):")
 display((wp_all.pivot(index="model", columns="operating_point", values="fa_holdout")[list(WORKING_POINTS)] * 100).round(2))
 print("P_D no holdout [%]:")
 display((wp_all.pivot(index="model", columns="operating_point", values="pd_holdout")[list(WORKING_POINTS)] * 100).round(2))
 
 wp_fold1 = wp_df[wp_df["fold"] == 1]
-show_models = ["CNN1D FP32", kkt_label, "Logística | v2 nativa"]
+show_models = ["CNN1D FP32", kkt_label, f"Logística | {V_TAG} nativa"]
 post = {wp: {m: (int(r.k0), int(r.n0)) for m in show_models
              for r in wp_fold1[(wp_fold1["model"] == m) & (wp_fold1["operating_point"] == wp)].itertuples()}
         for wp in WORKING_POINTS}
 plots.plot_fa_posteriors({f"{wp} ($P_D$ = {t * 100:g} %)": post[wp] for wp, t in WORKING_POINTS.items()},
                          "Posteriori de Jeffreys de $P_{FA}$ no holdout (fold 1)",
-                         save_path=out[2].plot("fa_posteriors_working_points.png"), show=True)
+                         save_path=out[VERSION].plot("fa_posteriors_working_points.png"), show=True)
 """))
 
 cells.append(nbf.v4.new_markdown_cell(r"""## 3.4 McNemar e Equivalência: a Quantização Preserva as Decisões?
@@ -659,7 +679,7 @@ Não rejeitar $H_0$ não prova equivalência. Por isso testamos também a **equi
 Comparações: **KKT × FP32** (proposta), **KKT × 8 bits** (critério da otimização) e **logística (25 MACs) × CNN1D FP32** (Seção 2).
 """))
 
-cells.append(nbf.v4.new_code_cell(r"""COMPARISONS = [(kkt_label, "CNN1D FP32"), (kkt_label, "CNN1D 8 bits"), ("Logística | v2 nativa", "CNN1D FP32")]
+cells.append(nbf.v4.new_code_cell(r"""COMPARISONS = [(kkt_label, "CNN1D FP32"), (kkt_label, "CNN1D 8 bits"), (f"Logística | {V_TAG} nativa", "CNN1D FP32")]
 eps_sp = float(opt.sp_tolerance or 1e-3)
 test_rows = []
 for a_name, b_name in COMPARISONS:
@@ -679,7 +699,7 @@ for a_name, b_name in COMPARISONS:
     comp_df["p_holm"] = hyp.holm(comp_df["p_exact"])
     test_rows.append(comp_df)
 tests = pd.concat(test_rows, ignore_index=True)
-tests.to_csv(out[2].evaluation("mcnemar_equivalence_tests.csv"), index=False)
+tests.to_csv(out[VERSION].evaluation("mcnemar_equivalence_tests.csv"), index=False)
 
 verdict = (tests.groupby(["comparison", "operating_point", "class"], sort=False)
            .agg(diff_mean_pp=("diff", lambda v: v.mean() * 100), margin_pp=("margin", lambda v: v.mean() * 100),
@@ -705,7 +725,7 @@ for comp_label in agg["comparison"].unique():
     sel = agg["comparison"] == comp_label
     agg.loc[sel, "agg_p_holm"] = hyp.holm(agg.loc[sel, "agg_p"])
 verdict = verdict.merge(agg, on=["comparison", "operating_point", "class"])
-verdict.to_csv(out[2].evaluation("mcnemar_equivalence_summary.csv"), index=False)
+verdict.to_csv(out[VERSION].evaluation("mcnemar_equivalence_summary.csv"), index=False)
 print("Por comparação, ponto e classe: Δ médio (A − B) [p.p.], margem [p.p.], nº de folds (de 5) em que o McNemar "
       "rejeita H0 após Holm e em que a equivalência (TOST) é aceita; e o teste agregado nos 5 folds (Δ, IC 95 %, p após Holm, TOST):")
 show = ["comparison", "operating_point", "class", "diff_mean_pp", "margin_pp", "rejeita_H0", "equivalente",
@@ -715,7 +735,7 @@ with pd.option_context("display.max_columns", 20, "display.width", 250):
 
 jets = tests[tests["class"] == "jet"]
 plots.plot_paired_differences(jets, "Diferença pareada de $P_{FA}$ no holdout (A − B) por ponto de operação e fold",
-                              save_path=out[2].plot("paired_fa_differences.png"), show=True)
+                              save_path=out[VERSION].plot("paired_fa_differences.png"), show=True)
 """))
 
 # ------------------------------------------------------------------------------ Final summary
@@ -744,26 +764,29 @@ for r in sp_unc.itertuples():
         row["equivalente (±δ)"] = "sim" if m["agg_equivalente"] else "não"
     final_rows.append(row)
 final = pd.DataFrame(final_rows).sort_values("SP holdout [%]", ascending=False).fillna("—")
-final.to_csv(out[2].metadata("pes_final_summary.csv"), index=False)
+final.to_csv(out[VERSION].metadata("pes_final_summary.csv"), index=False)
 display(final.round(3))
 
-FINAL_MODELS = ["CNN1D FP32", kkt_label, "Logística | v2 nativa", "Fisher | v2 nativa"]
+FINAL_MODELS = ["CNN1D FP32", kkt_label, f"Logística | {V_TAG} nativa", f"Fisher | {V_TAG} nativa"]
 FINAL_GRID = np.logspace(np.log10(0.005), np.log10(0.3), 150)
 final_roc = {m: (np.mean([bm.roc_at_pfa(y_ho, s, FINAL_GRID) for s in SCORES[m]["holdout"]], axis=0),
                  np.std([bm.roc_at_pfa(y_ho, s, FINAL_GRID) for s in SCORES[m]["holdout"]], axis=0, ddof=1)) for m in FINAL_MODELS}
-plots.plot_roc_theory({"Entrada v2 nativa (25 anéis)": final_roc}, FINAL_GRID, {}, None,
-                      "ROC no holdout: CNN1D (FP32 e KKT) × detectores lineares de 25 MACs (média de 5 folds)",
-                      pd_floor=0.9, save_path=out[2].plot("final_roc_cnn_vs_linear.png"), show=True)
+plots.plot_roc_theory({f"Entrada {V_TAG} nativa ({N_RINGS} anéis)": final_roc}, FINAL_GRID, {}, None,
+                      f"ROC no holdout: CNN1D (FP32 e KKT) × detectores lineares de {N_RINGS} MACs (média de 5 folds)",
+                      pd_floor=0.9, save_path=out[VERSION].plot("final_roc_cnn_vs_linear.png"), show=True)
 final_deq = {m: det.equivalent_d_curve(final_roc[m][0], FINAL_GRID, N1, N0) for m in FINAL_MODELS}
-plots.plot_equivalent_d_curves({"Entrada v2 nativa (25 anéis)": final_deq}, FINAL_GRID, {}, None, None,
+plots.plot_equivalent_d_curves({f"Entrada {V_TAG} nativa ({N_RINGS} anéis)": final_deq}, FINAL_GRID, {}, None, None,
                                "$d$ equivalente ao longo da ROC no holdout",
-                               save_path=out[2].plot("final_equivalent_d_cnn_vs_linear.png"), show=True)
+                               save_path=out[VERSION].plot("final_equivalent_d_cnn_vs_linear.png"), show=True)
 
 def sp_mean(name):
     return float(sp_unc.set_index("model").loc[name, "sp_mean"])
 
 kkt_fp32 = verdict[(verdict["comparison"] == f"{kkt_label} × CNN1D FP32")]
 summary_final = {
+    "iet": IET,
+    "ieta": IETA,
+    "version": VERSION,
     "allocation": opt.allocation_label,
     "cnn_reproduction_max_abs_diff_pp": {"val": float(repro["abs_diff_val"].max() * 100), "holdout": float(repro["abs_diff_holdout"].max() * 100)},
     "crlb_sigma_pd_pp": {wp: float(unc.binomial_std(t, N1) * 100) for wp, t in WORKING_POINTS.items()},
@@ -771,14 +794,14 @@ summary_final = {
                                  "sigma_sampling_pp": r.sigma_sampling * 100, "sigma_folds_pp": r.sigma_folds * 100}
                        for r in sp_unc.itertuples()},
     "kkt_minus_fp32_sp_pp": (sp_mean(kkt_label) - sp_mean("CNN1D FP32")) * 100,
-    "logistic_v2_minus_cnn_fp32_sp_pp": (sp_mean("Logística | v2 nativa") - sp_mean("CNN1D FP32")) * 100,
+    f"logistic_{V_TAG}_minus_cnn_fp32_sp_pp": (sp_mean(f"Logística | {V_TAG} nativa") - sp_mean("CNN1D FP32")) * 100,
     "kkt_vs_fp32_tests": kkt_fp32.to_dict(orient="records"),
     "fa_working_points_pct": (wp_all.pivot(index="model", columns="operating_point", values="fa_holdout")[list(WORKING_POINTS)] * 100).round(4).to_dict(),
 }
-with open(out[2].metadata("pes_final_summary.json"), "w", encoding="utf-8") as f:
+with open(out[VERSION].metadata("pes_final_summary.json"), "w", encoding="utf-8") as f:
     json.dump(summary_final, f, indent=2, default=float, ensure_ascii=False)
 print(json.dumps({k: summary_final[k] for k in ["allocation", "cnn_reproduction_max_abs_diff_pp", "crlb_sigma_pd_pp",
-                                              "kkt_minus_fp32_sp_pp", "logistic_v2_minus_cnn_fp32_sp_pp"]},
+                                              "kkt_minus_fp32_sp_pp", f"logistic_{V_TAG}_minus_cnn_fp32_sp_pp"]},
                  indent=2, default=float, ensure_ascii=False))
 """))
 

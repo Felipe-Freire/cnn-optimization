@@ -110,7 +110,7 @@
   "cnn_sp_val_same_folds": {
     "sp_val_fp32": 0.9819378336126185,
     "sp_val_u8": 0.98188881561943,
-    "sp_val_kkt": 0.98188881561943
+    "sp_val_kkt": 0.9819192530429642
   },
   "representations_50d": [
     {

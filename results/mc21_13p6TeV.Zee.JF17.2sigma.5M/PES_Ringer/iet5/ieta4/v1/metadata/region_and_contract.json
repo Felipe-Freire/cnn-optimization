@@ -27,8 +27,8 @@
     }
   },
   "allocation": {
-    "conv1d_1": 8,
-    "dense_1": 8,
+    "conv1d_1": 3,
+    "dense_1": 4,
     "output_dense": 8
   },
   "activation_bits": {
