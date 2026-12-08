@@ -12,7 +12,7 @@ O repositório reúne duas frentes integradas sobre os mesmos dados, mesma parti
 
 1. **Otimização de quantização (Lagrange/KKT em dois níveis + QAT):**
    - **Problema:** minimizar o uso de LUTs da FPGA VU13P alocando larguras de bits inteiras $\mathbf{w} = (w_1, w_2, w_3) \in \{2, \dots, 8\}^3$ para os pesos das três camadas (`conv1d_1`, `dense_1`, `output_dense`), com entrada em `ufixed<8,0>` e ativações ReLU em `ufixed<8,2>`, preservando o **Índice Soma-Produto ($SP$)** dentro de uma tolerância $\varepsilon_{SP} = 0{,}1\text{ p.p.}$ em relação à referência de 8 bits uniforme (`8-8-8`), sob teto por instância de $\alpha = 1\%$ (`v2`) ou $\alpha = 2\%$ (`v1`) dos recursos do chip.
-   - **Nível interno (subproblema convexo):** aproxima a perda de quantização pelo substituto de 2ª ordem $\Omega(\mathbf{w}) = \sum_l c_l 4^{-w_l}$ — com $\operatorname{Tr}(\mathbf{H}_{ll})$ estimado via sondas de Hutchinson (32 vetores de Rademacher por camada sobre os *kernels*) e faixa $\kappa_l = 2^{I_l+1}$ ajustada aos pesos FP32 —, constrói o **envelope convexo inferior linear por partes** $\hat{r}_{jl}(w)$ de um modelo estrutural de custo calibrado, resolve o dual Lagrangiano via **condições KKT** (*water-filling* por partes + ascensão dual multiplicativa escalada) e projeta para inteiros viáveis com certificado de dualidade fraca ($\Omega(\mathbf{w}_{\text{int}}) - q(\boldsymbol{\mu}^*) \ge 0$).
+   - **Nível interno (subproblema convexo):** aproxima a perda de quantização pelo substituto de 2ª ordem $\Omega(\mathbf{w}) = \sum_l c_l 4^{-w_l}$ — com $\mathrm{Tr}(\mathbf{H}_{ll})$ estimado via sondas de Hutchinson (32 vetores de Rademacher por camada sobre os *kernels*) e faixa $\kappa_l = 2^{I_l+1}$ ajustada aos pesos FP32 —, constrói o **envelope convexo inferior linear por partes** $\hat{r}_{jl}(w)$ de um modelo estrutural de custo calibrado, resolve o dual Lagrangiano via **condições KKT** (*water-filling* por partes + ascensão dual multiplicativa escalada) e projeta para inteiros viáveis com certificado de dualidade fraca ($\Omega(\mathbf{w}_{\text{int}}) - q(\boldsymbol{\mu}^*) \ge 0$).
    - **Nível externo (laço com treino):** executa **bisseção geométrica em $\log B_{\text{LUT}}$** ($T_{\max} = 8$, parada quando $B_{\text{hi}}/B_{\text{lo}} < 1{,}03$), treinando cada candidato com *Quantization-Aware Training* (QAT, *warm-start* FP32, `QKeras`, *checkpoint* de maior $SP$ com `val_loss <= 1,2 * min_val_loss`), seguida de **confirmação em validação cruzada pareada (5 *folds*)**. Se nenhum candidato misto atingir $\bar{d} \ge -\varepsilon_{SP}$, aplica-se *fallback* para `8-8-8`.
 
 2. **Processamento Estatístico de Sinais (PES):**
@@ -39,11 +39,13 @@ Em síntese totalmente paralela (`io_parallel`, estratégia `Latency`, `ReuseFac
 
 - Pesos nulos não consomem lógica e potências de 2 viram deslocamentos de fios;
 - Multiplicações constantes somam `adder_bits` (árvores de somadores CSD ponderadas pela largura efetiva do acumulador) e `relu_bits` (lógica pós-acumulador quando há ReLU);
-- `DSP48E2` só é inferido quando $\max(w_l, a_{\text{in},l}) > 10$ e $\operatorname{csd}(k) \ge 3$ (portanto, `0 DSP` na busca `2..8` bits), e a única memória é `1 RAMB18` para a tabela da sigmoide.
+- `DSP48E2` só é inferido quando $\max(w_l, a_{\text{in},l}) > 10$ e $\mathrm{csd}(k) \ge 3$ (portanto, `0 DSP` na busca `2..8` bits), e a única memória é `1 RAMB18` para a tabela da sigmoide.
 
 Os coeficientes $(\beta_{\text{LUT}}, \gamma_{\text{LUT}})$ e $(\beta_{\text{FF}}, \delta_{\text{FF}}, \gamma_{\text{FF}})$ são ajustados por mínimos quadrados sobre **medições de utilização pós-rota obtidas externamente** com o fluxo `QKeras -> hls4ml (backend Vitis) -> Vitis HLS -> Vivado (síntese + place & route out-of-context)` na VU13P a 240 MHz. A pior subestimação *leave-one-out* (excluindo pontos de alta alavancagem $h_{ii} \ge 0{,}9$) define a margem de segurança $m_j$ aplicada ao orçamento:
 
-$$B_j = \frac{\alpha \, B_j^{\text{chip}}}{1 + m_j}$$
+$$
+B_j = \frac{\alpha \, B_j^{\text{chip}}}{1 + m_j}
+$$
 
 Os arquivos de calibração incluídos em `src/calibration/` são:
 - **`vu13p_hls4ml_synthesis.json` (`v2`, 25 anéis, padrão):** 7 pontos no domínio (`PF = 25`) + 1 ponto de referência fora de domínio (`PF = 1`).
