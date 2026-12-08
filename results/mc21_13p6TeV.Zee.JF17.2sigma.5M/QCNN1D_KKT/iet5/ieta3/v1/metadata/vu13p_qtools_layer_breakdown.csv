@@ -1,0 +1,4 @@
+iet,ieta,version,layer_name,layer_type,units,params,macs,kkt_continuous_bits,w_bits,a_in_bits,mult_bits,acc_bits,acc_int_bits,ap_fixed_weight,ap_fixed_acc,bops,vu13p_DSP,vu13p_LUT,vu13p_LUT_adder_tree_rf1,vu13p_FF,vu13p_FF_line_buffer,vu13p_BRAM_bits,energy_pj,latency_cycles,latency_ns
+5,3,v1,conv1d_1,QConv1D,8,32,1200,3.927,4,8,12,14,4,"ap_fixed<4, 2>","ap_fixed<14, 4>",38400,0.0,17405.68,0.0,4286.11,0.0,0.0,194.05,4,16.0
+5,3,v1,dense_1,QDense,8,1608,1600,4.2643,4,8,12,20,12,"ap_fixed<4, 2>","ap_fixed<20, 12>",51200,0.0,7716.34,0.0,3457.82,0.0,0.0,287.97,10,40.0
+5,3,v1,output_dense,QDense,1,9,8,7.3476,8,8,16,20,8,"ap_fixed<8, 2>","ap_fixed<20, 8>",512,0.0,185.31,0.0,85.62,0.0,0.0,3.94,5,20.0

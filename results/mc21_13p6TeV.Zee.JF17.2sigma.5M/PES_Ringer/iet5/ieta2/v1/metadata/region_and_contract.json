@@ -1,0 +1,43 @@
+{
+  "summary": {
+    "n_events": 16120,
+    "n_electrons": 8060,
+    "n_jets": 8060,
+    "n_dev": 12896,
+    "n_holdout": 3224,
+    "n_holdout_electrons": 1612,
+    "n_holdout_jets": 1612
+  },
+  "event_sum_census": {
+    "v0": {
+      "n_events": 12896,
+      "frac_sum_one": 1.0,
+      "frac_sum_zero": 0.0,
+      "frac_sum_minus_one": 0.0,
+      "frac_other": 0.0,
+      "max_abs_deviation_from_one": 2.220446049250313e-16
+    },
+    "v1": {
+      "n_events": 12896,
+      "frac_sum_one": 1.0,
+      "frac_sum_zero": 0.0,
+      "frac_sum_minus_one": 0.0,
+      "frac_other": 0.0,
+      "max_abs_deviation_from_one": 2.220446049250313e-16
+    }
+  },
+  "allocation": {
+    "conv1d_1": 4,
+    "dense_1": 4,
+    "output_dense": 8
+  },
+  "activation_bits": {
+    "conv1d_1": 8,
+    "dense_1": 8
+  },
+  "input_bits": 8,
+  "seed": 42,
+  "iet": 5,
+  "ieta": 2,
+  "version": 1
+}

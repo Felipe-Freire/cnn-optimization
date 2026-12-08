@@ -1,0 +1,211 @@
+{
+  "iet": 5,
+  "ieta": 1,
+  "version": 1,
+  "allocation": "8-8-8",
+  "cnn_reproduction_max_abs_diff_pp": {
+    "val": 0.0,
+    "holdout": 0.0
+  },
+  "crlb_sigma_pd_pp": {
+    "Tight": 0.2545783309362337,
+    "Medium": 0.2028281058096465,
+    "Loose": 0.15791361201859552
+  },
+  "sp_holdout_pct": {
+    "CNN1D FP32": {
+      "mean": 98.09330665403448,
+      "se_total_pp": 0.15987174956806016,
+      "sigma_sampling_pp": 0.1255644667912227,
+      "sigma_folds_pp": 0.22127517923830137
+    },
+    "CNN1D 8 bits": {
+      "mean": 98.10877884945374,
+      "se_total_pp": 0.15014147641695766,
+      "sigma_sampling_pp": 0.12507716966519794,
+      "sigma_folds_pp": 0.1857170504989666
+    },
+    "CNN1D KKT 8-8-8": {
+      "mean": 98.10877884945374,
+      "se_total_pp": 0.15014147641695766,
+      "sigma_sampling_pp": 0.12507716966519794,
+      "sigma_folds_pp": 0.1857170504989666
+    },
+    "Logística | v1 nativa": {
+      "mean": 98.50520206816569,
+      "se_total_pp": 0.11869125698892352,
+      "sigma_sampling_pp": 0.11141281726336566,
+      "sigma_folds_pp": 0.0915095250520562
+    },
+    "Fisher | v1 nativa": {
+      "mean": 98.04327369155723,
+      "se_total_pp": 0.12755731567689516,
+      "sigma_sampling_pp": 0.12714647618920677,
+      "sigma_folds_pp": 0.02287382514606649
+    },
+    "Logística | v1 normalizada sobre 100 anéis": {
+      "mean": 98.61694951754461,
+      "se_total_pp": 0.10739311436503475,
+      "sigma_sampling_pp": 0.10724119763429658,
+      "sigma_folds_pp": 0.012768426485509405
+    }
+  },
+  "kkt_minus_fp32_sp_pp": 0.01547219541925271,
+  "logistic_v1_minus_cnn_fp32_sp_pp": 0.41189541413120256,
+  "kkt_vs_fp32_tests": [
+    {
+      "comparison": "CNN1D KKT 8-8-8 × CNN1D FP32",
+      "operating_point": "Joelho",
+      "class": "electron",
+      "diff_mean_pp": -0.08101265822784809,
+      "margin_pp": 0.20076195399542518,
+      "rejeita_H0": 1,
+      "equivalente": 2,
+      "discordantes": 15.2,
+      "agg_diff_pp": -0.08101265822784809,
+      "agg_ci_low_pp": -0.15162710411684727,
+      "agg_ci_high_pp": -0.010398212338848906,
+      "agg_p": 0.024539535152337845,
+      "agg_equivalente": true,
+      "agg_p_holm": 0.1689548954382314
+    },
+    {
+      "comparison": "CNN1D KKT 8-8-8 × CNN1D FP32",
+      "operating_point": "Joelho",
+      "class": "jet",
+      "diff_mean_pp": -0.11137360782990213,
+      "margin_pp": 0.19923804604814527,
+      "rejeita_H0": 1,
+      "equivalente": 1,
+      "discordantes": 13.8,
+      "agg_diff_pp": -0.11137360782990213,
+      "agg_ci_low_pp": -0.18038168565337612,
+      "agg_ci_high_pp": -0.04236553000642815,
+      "agg_p": 0.001560302652830302,
+      "agg_equivalente": true,
+      "agg_p_holm": 0.012482421222642415
+    },
+    {
+      "comparison": "CNN1D KKT 8-8-8 × CNN1D FP32",
+      "operating_point": "Tight",
+      "class": "electron",
+      "diff_mean_pp": -0.09451476793248946,
+      "margin_pp": 0.19876380347283207,
+      "rejeita_H0": 0,
+      "equivalente": 0,
+      "discordantes": 49.2,
+      "agg_diff_pp": -0.09451476793248943,
+      "agg_ci_low_pp": -0.23233247936535065,
+      "agg_ci_high_pp": 0.043302943500371775,
+      "agg_p": 0.17890489643420582,
+      "agg_equivalente": false,
+      "agg_p_holm": 0.35780979286841164
+    },
+    {
+      "comparison": "CNN1D KKT 8-8-8 × CNN1D FP32",
+      "operating_point": "Tight",
+      "class": "jet",
+      "diff_mean_pp": 0.08437394532568342,
+      "margin_pp": 0.20123619684223104,
+      "rejeita_H0": 0,
+      "equivalente": 3,
+      "discordantes": 12.2,
+      "agg_diff_pp": 0.08437394532568343,
+      "agg_ci_low_pp": 0.0110375825299544,
+      "agg_ci_high_pp": 0.15771030812141246,
+      "agg_p": 0.024136413634033054,
+      "agg_equivalente": true,
+      "agg_p_holm": 0.1689548954382314
+    },
+    {
+      "comparison": "CNN1D KKT 8-8-8 × CNN1D FP32",
+      "operating_point": "Medium",
+      "class": "electron",
+      "diff_mean_pp": 0.003375527426160343,
+      "margin_pp": 0.19982545653954362,
+      "rejeita_H0": 0,
+      "equivalente": 3,
+      "discordantes": 34.2,
+      "agg_diff_pp": 0.003375527426160333,
+      "agg_ci_low_pp": -0.11065062906090663,
+      "agg_ci_high_pp": 0.11740168391322729,
+      "agg_p": 0.953731897220003,
+      "agg_equivalente": true,
+      "agg_p_holm": 0.953731897220003
+    },
+    {
+      "comparison": "CNN1D KKT 8-8-8 × CNN1D FP32",
+      "operating_point": "Medium",
+      "class": "jet",
+      "diff_mean_pp": -0.05737428282146473,
+      "margin_pp": 0.20017454346099828,
+      "rejeita_H0": 0,
+      "equivalente": 4,
+      "discordantes": 10.6,
+      "agg_diff_pp": -0.05737428282146474,
+      "agg_ci_low_pp": -0.12384171439920999,
+      "agg_ci_high_pp": 0.009093148756280495,
+      "agg_p": 0.09067858345872,
+      "agg_equivalente": true,
+      "agg_p_holm": 0.27203575037616
+    },
+    {
+      "comparison": "CNN1D KKT 8-8-8 × CNN1D FP32",
+      "operating_point": "Loose",
+      "class": "electron",
+      "diff_mean_pp": 0.08776371308016878,
+      "margin_pp": 0.20047508913408227,
+      "rejeita_H0": 0,
+      "equivalente": 3,
+      "discordantes": 20.4,
+      "agg_diff_pp": 0.08776371308016878,
+      "agg_ci_low_pp": -0.00048271911401453777,
+      "agg_ci_high_pp": 0.17601014527435208,
+      "agg_p": 0.05126644375594597,
+      "agg_equivalente": true,
+      "agg_p_holm": 0.20742919451055744
+    },
+    {
+      "comparison": "CNN1D KKT 8-8-8 × CNN1D FP32",
+      "operating_point": "Loose",
+      "class": "jet",
+      "diff_mean_pp": -0.060749240634492066,
+      "margin_pp": 0.19952491087399654,
+      "rejeita_H0": 0,
+      "equivalente": 3,
+      "discordantes": 10.4,
+      "agg_diff_pp": -0.060749240634492066,
+      "agg_ci_low_pp": -0.11915398451536673,
+      "agg_ci_high_pp": -0.002344496753617397,
+      "agg_p": 0.04148583890211149,
+      "agg_equivalente": true,
+      "agg_p_holm": 0.20742919451055744
+    }
+  ],
+  "fa_working_points_pct": {
+    "Tight": {
+      "CNN1D 8 bits": 1.647,
+      "CNN1D FP32": 1.5626,
+      "CNN1D KKT 8-8-8": 1.647,
+      "Fisher | v1 nativa": 1.8394,
+      "Logística | v1 nativa": 1.1509,
+      "Logística | v1 normalizada sobre 100 anéis": 1.08
+    },
+    "Medium": {
+      "CNN1D 8 bits": 1.9845,
+      "CNN1D FP32": 2.0418,
+      "CNN1D KKT 8-8-8": 1.9845,
+      "Fisher | v1 nativa": 2.1667,
+      "Logística | v1 nativa": 1.5356,
+      "Logística | v1 normalizada sobre 100 anéis": 1.3837
+    },
+    "Loose": {
+      "CNN1D 8 bits": 2.3692,
+      "CNN1D FP32": 2.43,
+      "CNN1D KKT 8-8-8": 2.3692,
+      "Fisher | v1 nativa": 2.6797,
+      "Logística | v1 nativa": 1.8832,
+      "Logística | v1 normalizada sobre 100 anéis": 1.6571
+    }
+  }
+}

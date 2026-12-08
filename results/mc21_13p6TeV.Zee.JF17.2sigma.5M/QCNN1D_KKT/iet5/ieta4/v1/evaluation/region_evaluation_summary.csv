@@ -1,0 +1,2 @@
+dataset_prefix,model_name,iet,ieta,version,n_folds,cv_sp_mean_pct,cv_sp_std_pct,cv_pd_mean_pct,cv_fa_mean_pct,cv_auc_mean,holdout_kkt_sp_pct,holdout_kkt_pd_pct,holdout_kkt_fa_pct,holdout_kkt_threshold,holdout_fp32_sp_pct,holdout_fp32_pd_pct,holdout_fp32_fa_pct,vu13p_DSP,vu13p_LUT,vu13p_FF,vu13p_BRAM_bits,total_bops,total_energy_core_pj,total_latency_ns
+mc21_13p6TeV.Zee.JF17.2sigma.5M,QCNN1D_KKT,5,4,v1,5,96.8065,0.3179,98.4968,4.8673,0.99034,96.8036,98.1974,4.578,0.313052,96.8744,98.4835,4.721,0.0,22134.02,7871.26,18432.0,80512,468.0,76.0

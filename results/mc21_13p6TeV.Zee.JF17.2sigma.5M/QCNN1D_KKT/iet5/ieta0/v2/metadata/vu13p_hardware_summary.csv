@@ -1,0 +1,13 @@
+iet,ieta,version,metric,vu13p_chip_limit,instance_budget_Bj,fp32_usage,kkt_optimal_usage,slack_gj,instance_utilization_pct,chip_utilization_pct,shadow_price_mu_final,feasible
+5,0,v2,DSP,12288.0,102.4,0.0,0.0,-102.4,0.0,0.0,0.0,True
+5,0,v2,LUT,1728000.0,15035.320525521418,22810.77,8638.49,-6396.83,57.45,0.499913,0.038395,True
+5,0,v2,FF,3456000.0,28387.33007483768,8676.08,3330.54,-25056.79,11.73,0.09637,0.0,True
+5,0,v2,BRAM_bits,99090432.0,990904.3200000001,18432.0,18432.0,-972472.32,1.86,0.018601,0.0,True
+5,0,v2,total_bops,,,88064.0,38144.0,,,,,True
+5,0,v2,total_macs,,,1376.0,1376.0,,,,,True
+5,0,v2,total_params,,,817.0,817.0,,,,,True
+5,0,v2,total_weight_bits,,,6536.0,2528.0,,,,,True
+5,0,v2,total_energy_core_pj,,,347.0,230.0,,,,,True
+5,0,v2,total_energy_with_io_pj,,,364.0,264.0,,,,,True
+5,0,v2,total_latency_cycles,,,18.0,18.0,,,,,True
+5,0,v2,total_latency_ns,,,72.0,72.0,,,,,True

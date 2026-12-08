@@ -511,13 +511,13 @@ def plot_vu13p_resource_utilization(
     title_prefix: str = "Virtex UltraScale+ VU13P",
     show: bool = False,
 ) -> str:
-    """Plots VU13P resource consumption (% of instance budget) and per-layer LUT/BRAM breakdown."""
+    """Plots VU13P resource consumption (% of instance budget) and the per-layer LUT breakdown."""
     set_academic_style()
     fig, axes = plt.subplots(1, 2, figsize=(14.5, 5.2))
 
-    # Panel 1: Resource Utilization (% of Instance Budget B_j) for LUT, FF, BRAM_bits
-    res_keys = ["LUT", "FF", "BRAM_bits"]
-    res_labels = ["CLB LUTs", "CLB Flip-Flops", "Block RAM [bits]"]
+    # Panel 1: Resource Utilization (% of Instance Budget B_j) for the constrained resources
+    res_keys = ["DSP", "LUT", "FF"]
+    res_labels = ["DSP48E2", "CLB LUTs", "CLB Flip-Flops"]
 
     u_8b = [hw_8bit["vu13p_resources"][k] / max(vu13p_budget[k], 1.0) * 100.0 for k in res_keys]
     u_kkt = [hw_kkt["vu13p_resources"][k] / max(vu13p_budget[k], 1.0) * 100.0 for k in res_keys]
@@ -525,8 +525,8 @@ def plot_vu13p_resource_utilization(
     x = np.arange(len(res_keys))
     width = 0.35
 
-    b1 = axes[0].bar(x - width / 2, u_8b, width, label="Uniforme 8-bit (Inviável em LUT/BRAM)", color="#a33030", alpha=0.8)
-    b2 = axes[0].bar(x + width / 2, u_kkt, width, label="Otimizado Lagrange/KKT (Viável ≤ 100%)", color="#1b9e77", alpha=0.85)
+    b1 = axes[0].bar(x - width / 2, u_8b, width, label="Uniforme 8-bit", color="#a33030", alpha=0.8)
+    b2 = axes[0].bar(x + width / 2, u_kkt, width, label="Alocação Lagrange/KKT", color="#1b9e77", alpha=0.85)
     axes[0].axhline(100.0, color="black", linestyle="--", lw=1.8, label="Limite de Orçamento VU13P (100%)")
 
     for bar in b1:
@@ -539,7 +539,7 @@ def plot_vu13p_resource_utilization(
     axes[0].set_xticks(x)
     axes[0].set_xticklabels(res_labels, fontweight="bold")
     axes[0].set_ylabel("Ocupação do Orçamento da Instância [%]")
-    axes[0].set_title(f"{title_prefix}: Uso de Recursos vs. Limites B_j (DSP = 0)", fontweight="bold")
+    axes[0].set_title(f"{title_prefix}: Uso de Recursos vs. Limites B_j", fontweight="bold")
     axes[0].set_ylim(0, max(max(u_8b), 115.0) * 1.15)
     axes[0].grid(True, linestyle=":", alpha=0.5, axis="y")
     axes[0].legend(loc="upper right")
@@ -548,7 +548,7 @@ def plot_vu13p_resource_utilization(
     layers = [item["layer_name"] for item in hw_kkt["breakdown"]]
     luts_8b = [item["LUT"] for item in hw_8bit["breakdown"]]
     luts_kkt = [item["LUT"] for item in hw_kkt["breakdown"]]
-    bit_labels = [f"{item['layer_name']}\n(w={item['b_w']}b, a={item['b_a']}b)" for item in hw_kkt["breakdown"]]
+    bit_labels = [f"{item['layer_name']}\n(w={item['b_w']}b, a_in={item['b_a']}b)" for item in hw_kkt["breakdown"]]
 
     x_l = np.arange(len(layers))
     b3 = axes[1].bar(x_l - width / 2, luts_8b, width, label="Uniforme (w=8b, a=8b)", color="#1f4e79", alpha=0.75)
@@ -598,23 +598,23 @@ def plot_primal_dual_kkt_evolution(
 
     fig, axes = plt.subplots(1, 3, figsize=(16.5, 4.8))
 
-    # 1. SP-Index & Lagrangian Objective Evolution
+    # 1. SP-Index & Dual Lagrangian Value Evolution
     ax1 = axes[0]
     ax1_twin = ax1.twinx()
     l1 = ax1.plot(iters, sp_vals, color="#1f4e79", marker="o", lw=2.2, label="Índice-SP Val [%]")
     l2 = ax1_twin.plot(
-        iters, lag_costs, color="#d95f02", marker="s", linestyle="--", lw=1.8, label="Custo Lagrangeano L(x, μ)"
+        iters, lag_costs, color="#d95f02", marker="s", linestyle="--", lw=1.8, label="Dual Lagrangeano q(μ*) [Ω]"
     )
     if conv_iters:
-        ax1.axvline(conv_iters[0], color="forestgreen", linestyle=":", lw=2.0, label=f"Convergência KKT (t={conv_iters[0]})")
-    ax1.set_title(f"{title_prefix}: Índice-SP vs. Iteração", fontweight="bold")
-    ax1.set_xlabel("Iteração Primal-Dual (t)")
+        ax1.axvline(conv_iters[0], color="forestgreen", linestyle=":", lw=2.0, label=f"KKT OK (t={conv_iters[0]})")
+    ax1.set_title(f"{title_prefix}: Índice-SP e Dual KKT", fontweight="bold")
+    ax1.set_xlabel("Passo da Bisseção de Orçamento (t)")
     ax1.set_ylabel("Índice-SP de Validação [%]", color="#1f4e79")
-    ax1_twin.set_ylabel("Custo Lagrangeano L(x, μ)", color="#d95f02")
+    ax1_twin.set_ylabel("Dual Lagrangeano q(μ*) [Ω]", color="#d95f02")
     ax1.grid(True, linestyle=":", alpha=0.5)
     lines = l1 + l2
     labels = [l.get_label() for l in lines]
-    ax1.legend(lines, labels, loc="center right")
+    ax1.legend(lines, labels, loc="lower right")
 
     # 2. Evolution of Lagrange Multipliers (Shadow Prices mu_j)
     ax2 = axes[1]
@@ -628,14 +628,14 @@ def plot_primal_dual_kkt_evolution(
             label=f"μ_{rk} (Preço de Sombra)",
         )
     if conv_iters:
-        ax2.axvline(conv_iters[0], color="forestgreen", linestyle=":", lw=2.0, label=f"Ótimo KKT (t={conv_iters[0]})")
-    ax2.set_title("Evolução dos Multiplicadores (μ_j) - VU13P", fontweight="bold")
-    ax2.set_xlabel("Iteração Primal-Dual (t)")
+        ax2.axvline(conv_iters[0], color="forestgreen", linestyle=":", lw=2.0, label=f"KKT OK (t={conv_iters[0]})")
+    ax2.set_title("Preços de Sombra KKT (μ_j) - VU13P", fontweight="bold")
+    ax2.set_xlabel("Passo da Bisseção de Orçamento (t)")
     ax2.set_ylabel("Multiplicador Dual (μ_j ≥ 0)")
     ax2.grid(True, linestyle=":", alpha=0.5)
     ax2.legend(loc="best")
 
-    # 3. Normalized Constraint Violations g_j(x) <= 0
+    # 3. Normalized Constraint Violations g_j(w*) <= 0
     ax3 = axes[2]
     ax3.axhline(0.0, color="crimson", linestyle="--", lw=1.8, label="Limite Viável (g_j = 0)")
     for rk in res_keys:
@@ -645,12 +645,12 @@ def plot_primal_dual_kkt_evolution(
             marker=markers.get(rk, "o"),
             color=colors.get(rk, "black"),
             lw=1.8,
-            label=f"g_{rk}(x) [%]",
+            label=f"g_{rk}(w*) [%]",
         )
     if conv_iters:
         ax3.axvline(conv_iters[0], color="forestgreen", linestyle=":", lw=2.0)
-    ax3.set_title("Viabilidade Primal das Restrições g_j(x) ≤ 0", fontweight="bold")
-    ax3.set_xlabel("Iteração Primal-Dual (t)")
+    ax3.set_title("Folga das Restrições KKT g_j(w*) ≤ 0", fontweight="bold")
+    ax3.set_xlabel("Passo da Bisseção de Orçamento (t)")
     ax3.set_ylabel("Excesso / Folga Relativa ao Orçamento [%]")
     ax3.grid(True, linestyle=":", alpha=0.5)
     ax3.legend(loc="best")
@@ -663,3 +663,362 @@ def plot_primal_dual_kkt_evolution(
     else:
         plt.close(fig)
     return save_path
+
+
+def _eval_piecewise_lut(xs: np.ndarray, ys: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Evaluates piecewise-linear interpolation over integer bit curves."""
+    return np.interp(np.asarray(b, dtype=np.float64), xs, ys)
+
+
+def plot_sp_constrained_optimization_panels(
+    kkt_result: Dict[str, Any],
+    save_path: Optional[str] = None,
+    title_prefix: str = "",
+    pes_sigma_sp_pp: Optional[float] = None,
+    show: bool = False,
+) -> Optional[str]:
+    """Plots a 2-panel visualization of SP maximization under FPGA hardware constraints.
+
+    Left panel: KKT geometry in the (w_1, w_2) bit subspace (fixing w_3 to the
+    confirmed integer allocation) with log10(Omega) surrogate contours, real and
+    lower-convex-hull LUT constraints, continuous KKT saddle point with gradient
+    alignment arrows, evaluated QAT candidates, and integer projection.
+    Right panel: Outer bisection trajectory in (LUT [kLUT], SP_val [%]) showing
+    infeasible FPGA region, 8-bit tolerance band, PES uncertainty scale, and the
+    confirmed mixed-precision solution.
+    """
+    from src.kkt_allocator import _lower_convex_hull
+
+    set_academic_style()
+
+    c_coeffs = kkt_result["c_coeffs"]
+    lut_base = float(kkt_result["lut_base_2bit"])
+    layer_curves = kkt_result["layer_lut_curves"]
+    budget_dict = kkt_result["vu13p_instance_budget"]
+    cap_lut_eff = float(budget_dict["LUT"])
+    frac = float(kkt_result.get("instance_fraction", 0.01))
+    cap_lut_nom = frac * 1_728_000.0  # VU13P CLB LUTs Table 15
+
+    w_int = dict(
+        (kkt_result.get("cv_confirmation") or {}).get("w_bits")
+        or kkt_result["integer_bits"]
+    )
+    w_cont = dict(kkt_result.get("continuous_bits") or w_int)
+    w3_fix = int(w_int["output_dense"])
+
+    selection = kkt_result.get("selection", {})
+    ref_8b = selection.get("reference_8bit", {})
+    sp_tol_pp = float(selection.get("sp_tolerance", 1e-3)) * 100.0
+    chosen_budget = selection.get("chosen_budget_lut")
+    candidates = selection.get("candidates", [])
+    history = kkt_result.get("primal_dual_history", [])
+
+    # Extract integer curves for each layer
+    xs_bits = np.array(sorted(int(k) for k in layer_curves["conv1d_1"].keys()), dtype=np.float64)
+    y_c1 = np.array([float(layer_curves["conv1d_1"][str(int(b))]) for b in xs_bits], dtype=np.float64)
+    y_d1 = np.array([float(layer_curves["dense_1"][str(int(b))]) for b in xs_bits], dtype=np.float64)
+    y_out = np.array([float(layer_curves["output_dense"][str(int(b))]) for b in xs_bits], dtype=np.float64)
+
+    hx_c1, hy_c1 = _lower_convex_hull(xs_bits, y_c1)
+    hx_d1, hy_d1 = _lower_convex_hull(xs_bits, y_d1)
+    hx_out, hy_out = _lower_convex_hull(xs_bits, y_out)
+
+    lut_w3_real = float(_eval_piecewise_lut(xs_bits, y_out, np.array([w3_fix]))[0])
+    lut_w3_hull = float(_eval_piecewise_lut(hx_out, hy_out, np.array([w3_fix]))[0])
+
+    # Fine 2D grid in (w1, w2) for contours and constraint boundaries
+    b_min, b_max = float(xs_bits[0]), float(xs_bits[-1])
+    g_lin = np.linspace(b_min, b_max, 180)
+    W1, W2 = np.meshgrid(g_lin, g_lin)
+
+    c1, c2, c3 = float(c_coeffs["conv1d_1"]), float(c_coeffs["dense_1"]), float(c_coeffs["output_dense"])
+    omega_grid = c1 * (4.0 ** (-W1)) + c2 * (4.0 ** (-W2)) + c3 * (4.0 ** (-float(w3_fix)))
+    log_omega = np.log10(np.maximum(omega_grid, 1e-12))
+
+    lut_real_grid = (
+        lut_base
+        + _eval_piecewise_lut(xs_bits, y_c1, W1)
+        + _eval_piecewise_lut(xs_bits, y_d1, W2)
+        + lut_w3_real
+    )
+    lut_hull_grid = (
+        lut_base
+        + _eval_piecewise_lut(hx_c1, hy_c1, W1)
+        + _eval_piecewise_lut(hx_d1, hy_d1, W2)
+        + lut_w3_hull
+    )
+
+    fig, (ax_l, ax_r) = plt.subplots(1, 2, figsize=(14.6, 5.8))
+
+    # ------------------------------------------------------------------
+    # LEFT PANEL: KKT geometry in (w_1, w_2)
+    # ------------------------------------------------------------------
+    cf = ax_l.contourf(W1, W2, log_omega, levels=18, cmap="YlGnBu_r", alpha=0.72)
+    cs = ax_l.contour(W1, W2, log_omega, levels=10, colors="#1b3a57", linewidths=0.7, alpha=0.55)
+    ax_l.clabel(cs, inline=True, fontsize=7.5, fmt="%.1f")
+
+    # Shade infeasible region (real LUT > effective chip instance cap)
+    if float(np.max(lut_real_grid)) > cap_lut_eff > float(np.min(lut_real_grid)):
+        ax_l.contourf(
+            W1, W2, lut_real_grid,
+            levels=[cap_lut_eff, float(np.max(lut_real_grid)) * 1.1],
+            colors=["#d62728"], alpha=0.16, hatches=["///"],
+        )
+        ax_l.contour(
+            W1, W2, lut_real_grid,
+            levels=[cap_lut_eff], colors=["#b22222"], linewidths=2.0, linestyles="-",
+        )
+        ax_l.plot([], [], color="#b22222", lw=2.0, label=f"Teto efetivo {frac*100:.0f}% ({cap_lut_eff/1e3:.1f}k LUT)")
+
+    # Lower convex hull active boundary at chosen bisection budget B*
+    if chosen_budget is not None and float(np.min(lut_hull_grid)) < float(chosen_budget) < float(np.max(lut_hull_grid)):
+        ax_l.contour(
+            W1, W2, lut_hull_grid,
+            levels=[float(chosen_budget)], colors=["#0b3c5d"], linewidths=2.0, linestyles="--",
+        )
+        ax_l.plot([], [], color="#0b3c5d", lw=2.0, ls="--", label=f"Envelope KKT ($B^*={chosen_budget/1e3:.1f}$k LUT)")
+
+    # Integer grid backdrop
+    gi1, gi2 = np.meshgrid(xs_bits, xs_bits)
+    ax_l.scatter(gi1.ravel(), gi2.ravel(), s=12, color="0.35", alpha=0.35, zorder=3)
+
+    # Evaluated QAT candidates (excluding 8-8-8 plotted separately)
+    for idx_c, cand in enumerate(candidates):
+        wb = cand["w_bits"]
+        cw1, cw2, cw3 = int(wb["conv1d_1"]), int(wb["dense_1"]), int(wb["output_dense"])
+        if (cw1, cw2, cw3) == (8, 8, 8):
+            continue
+        is_chosen = (cw1 == w_int["conv1d_1"] and cw2 == w_int["dense_1"] and cw3 == w_int["output_dense"])
+        if not is_chosen:
+            ax_l.scatter(cw1, cw2, s=65, facecolors="white", edgecolors="#2b2b2b", linewidths=1.4, zorder=5)
+            dx_off = 0.14
+            dy_off = 0.26 if cw2 <= b_min + 0.5 else (-0.34 if idx_c % 2 == 0 else 0.24)
+            ax_l.annotate(
+                f"{cw1}-{cw2}-{cw3}", (cw1, cw2),
+                xytext=(cw1 + dx_off, cw2 + dy_off), fontsize=8, fontweight="bold",
+                color="#222222", bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="0.7", alpha=0.88),
+                zorder=6,
+            )
+
+    # 8-8-8 uniform point
+    ax_l.scatter(8, 8, s=95, marker="s", color="#a33030", edgecolor="white", linewidth=1.2, zorder=6, label="8-8-8 uniforme")
+
+    # Continuous KKT point + stationarity vectors (-grad Omega and -grad g_hat)
+    wc1, wc2 = float(w_cont["conv1d_1"]), float(w_cont["dense_1"])
+    w1_s, w2_s = int(w_int["conv1d_1"]), int(w_int["dense_1"])
+    if (abs(wc1 - w1_s) > 1e-3 or abs(wc2 - w2_s) > 1e-3) and (b_min <= wc1 <= b_max and b_min <= wc2 <= b_max):
+        ax_l.scatter(wc1, wc2, s=85, marker="D", color="#00a6a6", edgecolor="black", lw=1.0, zorder=7,
+                     label=f"KKT contínuo ({wc1:.2f}, {wc2:.2f})")
+        ax_l.annotate(
+            "", xy=(w1_s, w2_s), xytext=(wc1, wc2),
+            arrowprops=dict(arrowstyle="->", color="#007f7f", lw=1.5, ls=":"), zorder=6,
+        )
+        # Direction of SP improvement (-grad Omega) and feasible LUT reduction (-grad g_hat)
+        ln4 = np.log(4.0)
+        g_om = np.array([c1 * ln4 * (4.0 ** (-wc1)), c2 * ln4 * (4.0 ** (-wc2))])
+        if np.linalg.norm(g_om) > 0:
+            v_sp = g_om / np.linalg.norm(g_om) * 0.72
+            ax_l.annotate(
+                "", xy=(wc1 + v_sp[0], wc2 + v_sp[1]), xytext=(wc1, wc2),
+                arrowprops=dict(arrowstyle="-|>", color="#1b9e77", lw=1.8), zorder=8,
+            )
+            ax_l.text(wc1 + v_sp[0] + 0.08, wc2 + v_sp[1] + 0.06, r"$-\nabla\Omega$",
+                      fontsize=8.5, fontweight="bold", color="#0e6b4f", zorder=8)
+        # Normal inward to active hull constraint (-grad LUT_hull)
+        sl_c1 = np.diff(hy_c1) / np.maximum(np.diff(hx_c1), 1e-9)
+        sl_d1 = np.diff(hy_d1) / np.maximum(np.diff(hx_d1), 1e-9)
+        idx1 = min(max(int(np.searchsorted(hx_c1, wc1)) - 1, 0), len(sl_c1) - 1)
+        idx2 = min(max(int(np.searchsorted(hx_d1, wc2)) - 1, 0), len(sl_d1) - 1)
+        g_lut = np.array([sl_c1[idx1], sl_d1[idx2]])
+        if np.linalg.norm(g_lut) > 0:
+            v_feas = -g_lut / np.linalg.norm(g_lut) * 0.56
+            ax_l.annotate(
+                "", xy=(wc1 + v_feas[0], wc2 + v_feas[1]), xytext=(wc1, wc2),
+                arrowprops=dict(arrowstyle="-|>", color="#0b3c5d", lw=1.8), zorder=8,
+            )
+            ax_l.text(wc1 + v_feas[0] - 0.12, wc2 + v_feas[1] + 0.18, r"$-\nabla\hat{g}_{\mathrm{LUT}}$",
+                      fontsize=8, fontweight="bold", color="#0b3c5d", ha="center", zorder=8)
+
+    ax_l.scatter(
+        w1_s, w2_s, s=220, marker="*", color="#ff7f00", edgecolor="black", linewidth=1.1, zorder=9,
+        label=f"Confirmada ({w1_s}-{w2_s}-{w3_fix})",
+    )
+
+    cbar = fig.colorbar(cf, ax=ax_l, pad=0.02, fraction=0.045)
+    cbar.set_label(r"$\log_{10}\,\Omega(\mathbf{w})$ (substituto de perda SP)", fontsize=9.5)
+
+    ax_l.set_xlim(b_min - 0.35, b_max + 0.45)
+    ax_l.set_ylim(b_min - 0.35, b_max + 0.45)
+    ax_l.set_xticks(xs_bits.astype(int))
+    ax_l.set_yticks(xs_bits.astype(int))
+    ax_l.set_xlabel(r"Bits da Conv1D ($w_1$)  [com $w_3=%d$ fixo]" % w3_fix, fontweight="bold")
+    ax_l.set_ylabel(r"Bits da Dense 1 ($w_2$)", fontweight="bold")
+    ax_l.set_title("Geometria KKT no Espaço de Bits $(w_1, w_2)$", fontweight="bold")
+    ax_l.grid(True, linestyle=":", alpha=0.45)
+    ax_l.legend(loc="upper left", fontsize=8, framealpha=0.92)
+
+    # ------------------------------------------------------------------
+    # RIGHT PANEL: Outer bisection in SP_val (%) x LUT (kLUT)
+    # ------------------------------------------------------------------
+    ref_lut_k = float(ref_8b.get("resources", {}).get("LUT", 0.0)) / 1000.0
+    ref_sp_pct = float(ref_8b.get("sp_val", 0.0)) * 100.0
+    sp_target_pct = ref_sp_pct - sp_tol_pp
+
+    all_sp_pct = [float(c["sp_val"]) * 100.0 for c in candidates] or [ref_sp_pct]
+    all_lut_k = [float(c["resources"]["LUT"]) / 1000.0 for c in candidates] or [ref_lut_k]
+    x_min = max(0.0, min(all_lut_k) * 0.78)
+    x_max = max(max(all_lut_k), cap_lut_nom / 1000.0, cap_lut_eff / 1000.0) * 1.07
+    y_min = min(min(all_sp_pct), sp_target_pct) - 0.14
+    y_max = max(max(all_sp_pct), ref_sp_pct) + 0.14
+
+    # Infeasible region & tolerance band
+    ax_r.axvspan(cap_lut_eff / 1000.0, x_max, color="#d62728", alpha=0.10, zorder=1)
+    ax_r.axvline(cap_lut_eff / 1000.0, color="#b22222", lw=2.0, ls="-",
+                 label=f"Teto efetivo c/ margem ({cap_lut_eff/1e3:.1f}k)")
+    ax_r.axvline(cap_lut_nom / 1000.0, color="#b22222", lw=1.3, ls=":",
+                 label=f"Teto nominal {frac*100:.0f}% ({cap_lut_nom/1e3:.1f}k)")
+
+    ax_r.axhspan(sp_target_pct, y_max, color="#1b9e77", alpha=0.10, zorder=1)
+    ax_r.axhline(ref_sp_pct, color="#555555", lw=1.3, ls="--", label=f"Ref. 8-8-8 ({ref_sp_pct:.2f}%)")
+    ax_r.axhline(sp_target_pct, color="#1b9e77", lw=1.7, ls="-.",
+                 label=f"Faixa $-\\varepsilon_{{SP}}$ ({sp_target_pct:.2f}%)")
+
+    # Bisection trajectory path (group repeated step numbers at the same point)
+    grouped_steps: Dict[Tuple[int, int, int], Dict[str, Any]] = {}
+    if history:
+        hx = [float(h["resources"]["LUT"]) / 1000.0 for h in history]
+        hy = [float(h["sp_val"]) * 100.0 for h in history]
+        ax_r.plot(hx, hy, color="#1f4e79", lw=1.4, ls="-", alpha=0.65, zorder=4)
+        for h in history:
+            px = float(h["resources"]["LUT"]) / 1000.0
+            py = float(h["sp_val"]) * 100.0
+            step_n = int(h["iteration"])
+            acc = (py >= sp_target_pct) and (float(h["resources"]["LUT"]) <= cap_lut_eff)
+            ax_r.scatter(
+                px, py, s=55,
+                facecolors="#1f4e79" if acc else "white",
+                edgecolors="#1f4e79", linewidths=1.5, zorder=5,
+            )
+            wb = h["w_bits"]
+            k3 = (int(wb["conv1d_1"]), int(wb["dense_1"]), int(wb["output_dense"]))
+            if k3 not in grouped_steps:
+                grouped_steps[k3] = {"x": px, "y": py, "steps": [], "acc": acc}
+            grouped_steps[k3]["steps"].append(step_n)
+
+    # Label grouped candidates cleanly without collisions
+    rejected_cands = [
+        (k3, v) for k3, v in grouped_steps.items()
+        if k3 != (w1_s, w2_s, w3_fix) and k3 != (8, 8, 8)
+    ]
+    rejected_cands.sort(key=lambda kv: kv[1]["x"])
+    for idx_r, (k3, info) in enumerate(rejected_cands):
+        steps_str = ",".join(str(s) for s in info["steps"])
+        cand_tag = f"{k3[0]}-{k3[1]}-{k3[2]} (t={steps_str})"
+        near_left = info["x"] < x_min + 0.22 * (x_max - x_min)
+        x_off = 10 if near_left else (-6 if idx_r % 2 == 0 else 10)
+        y_off = -22 if idx_r % 2 == 0 else 10
+        ha_align = "left" if near_left or idx_r % 2 != 0 else "right"
+        ax_r.annotate(
+            cand_tag, (info["x"], info["y"]),
+            xytext=(x_off, y_off), textcoords="offset points", ha=ha_align,
+            fontsize=7.8, color="#222222",
+            bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="0.72", alpha=0.9),
+            arrowprops=dict(arrowstyle="-", color="0.6", lw=0.7),
+            zorder=7,
+        )
+
+    # Distinct candidate labels
+    best_lut_k, best_sp_pct = None, None
+    for cand in candidates:
+        wb = cand["w_bits"]
+        cw1, cw2, cw3 = int(wb["conv1d_1"]), int(wb["dense_1"]), int(wb["output_dense"])
+        cx = float(cand["resources"]["LUT"]) / 1000.0
+        cy = float(cand["sp_val"]) * 100.0
+        if (cw1, cw2, cw3) == (8, 8, 8):
+            continue
+        is_best = (cw1 == w1_s and cw2 == w2_s and cw3 == w3_fix)
+        if is_best:
+            best_lut_k, best_sp_pct = cx, cy
+        elif (cw1, cw2, cw3) not in grouped_steps:
+            ax_r.scatter(cx, cy, s=55, facecolors="white", edgecolors="#2b2b2b", lw=1.3, zorder=5)
+            ax_r.annotate(
+                f"{cw1}-{cw2}-{cw3}", (cx, cy),
+                xytext=(8, -12 if cy < sp_target_pct else 8), textcoords="offset points",
+                fontsize=8, color="#333333",
+                bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="0.75", alpha=0.88),
+                zorder=6,
+            )
+
+    # 8-bit uniform reference marker
+    ax_r.scatter(ref_lut_k, ref_sp_pct, s=95, marker="s", color="#a33030", edgecolor="white", lw=1.2, zorder=7)
+    ax_r.annotate(
+        f"8-8-8\n({ref_lut_k:.1f}k)", (ref_lut_k, ref_sp_pct),
+        xytext=(-12, -24), textcoords="offset points", ha="right", fontsize=8.5, fontweight="bold", color="#a33030",
+    )
+
+    # Confirmed optimal integer allocation marker
+    if best_lut_k is not None and best_sp_pct is not None:
+        red_pct = (1.0 - best_lut_k / max(ref_lut_k, 1e-9)) * 100.0
+        b_steps = grouped_steps.get((w1_s, w2_s, w3_fix), {}).get("steps", [])
+        t_suffix = f" [t={','.join(str(s) for s in b_steps)}]" if b_steps else ""
+        ax_r.scatter(best_lut_k, best_sp_pct, s=230, marker="*", color="#ff7f00", edgecolor="black", lw=1.1, zorder=9)
+        has_higher_neighbor = any(
+            abs(float(c["resources"]["LUT"]) / 1000.0 - best_lut_k) < 0.12 * (x_max - x_min)
+            and float(c["sp_val"]) * 100.0 > best_sp_pct
+            and (int(c["w_bits"]["conv1d_1"]), int(c["w_bits"]["dense_1"]), int(c["w_bits"]["output_dense"])) != (8, 8, 8)
+            for c in candidates
+        )
+        ann_offset = (16, -24) if has_higher_neighbor else (14, 10)
+        ax_r.annotate(
+            f"Confirmada {w1_s}-{w2_s}-{w3_fix}{t_suffix}\n{best_lut_k:.1f}k LUT (−{red_pct:.0f}%)",
+            (best_lut_k, best_sp_pct),
+            xytext=ann_offset, textcoords="offset points", fontsize=8.3, fontweight="bold", color="#b35300",
+            bbox=dict(boxstyle="round,pad=0.25", fc="#fff8eb", ec="#ff7f00", lw=1.0),
+            arrowprops=dict(arrowstyle="->", color="#ff7f00", lw=1.2),
+            zorder=9,
+        )
+
+    # Optional PES uncertainty scale bar (coupling Otimização <-> PES)
+    if pes_sigma_sp_pp is not None and pes_sigma_sp_pp > 0:
+        bar_x = cap_lut_eff / 1000.0 - 9.2
+        if bar_x < x_min + (x_max - x_min) * 0.15:
+            bar_x = x_min + (x_max - x_min) * 0.28
+        bar_y = y_min + max(pes_sigma_sp_pp + 0.02, (sp_target_pct - y_min) * 0.45)
+        ax_r.errorbar(
+            [bar_x], [bar_y], yerr=[pes_sigma_sp_pp],
+            fmt="none", ecolor="#6a3d9a", elinewidth=2.0, capsize=5, zorder=8,
+        )
+        ax_r.text(
+            bar_x + (x_max - x_min) * 0.018, bar_y,
+            f"±EP (PES)\n±{pes_sigma_sp_pp:.2f} p.p.",
+            va="center", fontsize=8, color="#6a3d9a", fontweight="bold", zorder=8,
+        )
+
+    ax_r.set_xlim(x_min, x_max)
+    ax_r.set_ylim(y_min, y_max)
+    ax_r.set_xlabel("Consumo Calibrado na VU13P [kLUT]", fontweight="bold")
+    ax_r.set_ylabel(r"$SP_{\mathrm{val}}$ [%]", fontweight="bold")
+    ax_r.set_title(r"Trajetória da Bisseção Externa ($SP_{\mathrm{val}} \times \mathrm{LUT}$)", fontweight="bold")
+    ax_r.grid(True, linestyle=":", alpha=0.45)
+    ax_r.legend(loc="lower right", fontsize=8, framealpha=0.92)
+
+    if title_prefix:
+        fig.suptitle(f"{title_prefix} — Maximização de SP sob Restrições de Hardware (KKT + Bisseção QAT)",
+                     fontsize=13, fontweight="bold", y=1.01)
+
+    plt.tight_layout()
+    if save_path:
+        parent = os.path.dirname(save_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        fig.savefig(save_path, dpi=300, bbox_inches="tight")
+    if show:
+        plt.show()
+    else:
+        plt.close(fig)
+    return save_path
+
+
+# Alias de retrocompatibilidade para células legadas
+plot_pareto_and_roc_duel = plot_roc_duel_fp32_vs_kkt
+
