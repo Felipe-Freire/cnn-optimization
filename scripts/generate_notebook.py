@@ -126,7 +126,7 @@ Configuramos a região cinemática $(\text{iet}=5, \text{ieta}=0)$, aplicamos o 
 cells.append(nbf.v4.new_code_cell(r"""# ==============================================================================
 # PARÂMETROS GLOBAIS DO EXPERIMENTO
 # ==============================================================================
-EXPORT_DIR = os.path.join(repo_root, "results")
+EXPORT_DIR = os.environ.get("RINGER_EXPORT_DIR", os.path.join(repo_root, "results"))
 DATASET_PREFIX = "mc21_13p6TeV.Zee.JF17.2sigma.5M"
 MODEL_NAME = "QCNN1D_KKT"
 IET = int(os.environ.get("RINGER_IET", 5))
@@ -159,8 +159,9 @@ num_filters = cfg_versao["filters"]
 dense_units = cfg_versao["dense_units"]
 ARCH = {"input_dim": input_dim, "filters": num_filters, "kernel": kernel_size, "dense_units": dense_units}
 
-# Teto da instância: 1 % do chip por recurso, dividido pela margem do modelo de custo calibrado
-COST_MODEL = get_cost_model()
+# Teto da instância: fração do chip por recurso, dividida pela margem do modelo de custo calibrado
+COST_MODEL = get_cost_model(version=VERSION)
+print(f"Modelo de custo calibrado: {COST_MODEL.calibration_file} ({len(COST_MODEL.calibration)} pontos)")
 VU13P_INSTANCE_BUDGET = get_vu13p_budget(
     {k: INSTANCE_FRACTION for k in VU13P_LIMITS}, margins=COST_MODEL.margins
 )
@@ -250,7 +251,9 @@ X_tr_ref, X_val_ref, y_tr_ref, y_val_ref = train_test_split(
 model_fp32, sp_cb_fp32, history_fp32 = train_fp32(
     ARCH, X_tr_ref, y_tr_ref, X_val_ref, y_val_ref, epochs=EPOCHS_CV, seed=SEED
 )
-hw_fp32 = compute_model_hardware_costs(model_fp32, input_dim=input_dim, input_bits=INPUT_BITS)
+hw_fp32 = compute_model_hardware_costs(
+    model_fp32, input_dim=input_dim, input_bits=INPUT_BITS, cost_model=COST_MODEL
+)
 
 fp32_ref_eval = evaluate_model(model_fp32, X_val_ref, y_val_ref, X_holdout, y_holdout)
 print(
@@ -280,7 +283,7 @@ print("c_l    :", {k: f"{v:.4g}" for k, v in c_coeffs.items()})
 print("I_l    :", range_integer_bits_8, "(faixa [-2^I, 2^I) dos pesos)")
 
 # Custo de cada candidato antes do treino: pesos FP32 quantizados no modelo calibrado
-cost_fn = make_cost_fn(model_fp32, input_bits=INPUT_BITS, range_from_weights=True)
+cost_fn = make_cost_fn(model_fp32, input_bits=INPUT_BITS, cost_model=COST_MODEL, range_from_weights=True)
 
 
 def train_qat_candidate(w_bits):
@@ -303,7 +306,8 @@ def evaluate_candidate(w_bits):
     if key not in evaluated:
         sp_val, q_cand = train_qat_candidate(w_bits)
         hw_cand = compute_model_hardware_costs(
-            q_cand, weights_bits=w_bits, act_bits=ACT_BITS, input_dim=input_dim, input_bits=INPUT_BITS
+            q_cand, weights_bits=w_bits, act_bits=ACT_BITS, input_dim=input_dim, input_bits=INPUT_BITS,
+            cost_model=COST_MODEL,
         )
         evaluated[key] = {
             "w_bits": {name: int(w_bits[name]) for name in layer_names},
@@ -428,6 +432,18 @@ kkt_result = {
     "input_bits": INPUT_BITS,
     "vu13p_instance_budget": VU13P_INSTANCE_BUDGET,
     "instance_fraction": float(INSTANCE_FRACTION),
+    "cost_model_calibration": {
+        "file": COST_MODEL.calibration_file,
+        "n_points": len(COST_MODEL.calibration),
+        "coefficients": {
+            "beta_lut": float(COST_MODEL.beta_lut),
+            "gamma_lut": float(COST_MODEL.gamma_lut),
+            "beta_ff": float(COST_MODEL.beta_ff),
+            "delta_ff": float(COST_MODEL.delta_ff),
+            "gamma_ff": float(COST_MODEL.gamma_ff),
+        },
+        "margins": {k: float(v) for k, v in COST_MODEL.margins.items()},
+    },
     "hessian_traces": {k: float(v) for k, v in traces.items()},
     "c_coeffs": {k: float(v) for k, v in c_coeffs.items()},
     "lut_base_2bit": float(cost_fn({name: 2 for name in layer_names}, ACT_BITS)["LUT"]),
@@ -634,11 +650,12 @@ y_pred_fp32_holdout = fp32_best_eval["y_pred_test"]
 sp_fp32_ho, pd_fp32_ho, fa_fp32_ho = fp32_best_eval["sp_test"], fp32_best_eval["pd_test"], fp32_best_eval["fa_test"]
 
 hw_qkeras_kkt = compute_model_hardware_costs(
-    best_qmodel, weights_bits=kkt_weights_bits, act_bits=ACT_BITS, input_dim=input_dim, input_bits=INPUT_BITS
+    best_qmodel, weights_bits=kkt_weights_bits, act_bits=ACT_BITS, input_dim=input_dim, input_bits=INPUT_BITS,
+    cost_model=COST_MODEL,
 )
 hw_u8 = compute_model_hardware_costs(
     fold_refs[best_fold_idx]["u8"]["model"], weights_bits=w_8bit, act_bits=ACT_BITS,
-    input_dim=input_dim, input_bits=INPUT_BITS,
+    input_dim=input_dim, input_bits=INPUT_BITS, cost_model=COST_MODEL,
 )
 print(f"\n[Modelo exportado: fold #{best_fold_idx}] holdout no limiar da validação: SP = {sp_ho*100:.2f}% | PD = {pd_ho*100:.2f}% | FA = {fa_ho*100:.2f}% | limiar = {thresh_ho:.4f}")
 print(f"  • Recursos VU13P: {', '.join(f'{k} = {v:,.0f}' for k, v in hw_qkeras_kkt['vu13p_resources'].items())}")

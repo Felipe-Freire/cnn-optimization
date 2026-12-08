@@ -542,3 +542,23 @@ def test_layer_c_coefficients_with_per_layer_ranges():
     model = build_compact_cnn1d_fp32(input_dim=25, num_filters=8, kernel_size=3, dense_units=8)
     c = compute_layer_c_coefficients(model, {n: 1.0 for n in LAYERS}, integer_bits={"conv1d_1": 2, "dense_1": 1, "output_dense": 0})
     assert c["conv1d_1"] == pytest.approx(64 / 24) and c["dense_1"] == pytest.approx(16 / 24) and c["output_dense"] == pytest.approx(4 / 24)
+
+
+def test_version_specific_cost_model_and_override():
+    cm_default = get_cost_model()
+    cm_v2 = get_cost_model(version=2)
+    cm_v1 = get_cost_model(version=1)
+
+    assert cm_default.calibration_file == "vu13p_hls4ml_synthesis.json"
+    assert cm_v2 is cm_default
+    assert cm_v1.calibration_file == "vu13p_v1_hls4ml_synthesis.json"
+    assert cm_v1.beta_lut != pytest.approx(cm_v2.beta_lut)
+
+    model = build_compact_cnn1d_fp32(input_dim=50, num_filters=8, kernel_size=3, dense_units=8)
+    w_bits = {n: 4 for n in LAYERS}
+    hw_v2 = compute_model_hardware_costs(model, weights_bits=w_bits, act_bits=8, input_dim=50, cost_model=cm_v2)
+    hw_v1 = compute_model_hardware_costs(model, weights_bits=w_bits, act_bits=8, input_dim=50, cost_model=cm_v1)
+    expected_v1 = calibrated_resources(model, w_bits, 8, input_bits=8, cost_model=cm_v1)["total"]
+    assert hw_v1["vu13p_resources"]["LUT"] == pytest.approx(expected_v1["LUT"])
+    assert hw_v1["vu13p_resources"]["LUT"] != pytest.approx(hw_v2["vu13p_resources"]["LUT"])
+

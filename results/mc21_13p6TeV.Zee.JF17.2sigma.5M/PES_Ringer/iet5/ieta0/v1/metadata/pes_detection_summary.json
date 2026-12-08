@@ -10,43 +10,43 @@
     "Fisher | v1 normalizada sobre 100 an\u00e9is": 0.9881743563664905,
     "Log\u00edstica | v1 normalizada sobre 100 an\u00e9is": 0.9905721344552914,
     "QDA | v1 normalizada sobre 100 an\u00e9is": 0.9787603251035693,
-    "CNN1D FP32": 0.9882502905453237,
-    "CNN1D 8 bits": 0.988328391250102,
-    "CNN1D KKT 3-3-8": 0.9882239564493721
+    "CNN1D FP32": 0.9881982304646553,
+    "CNN1D 8 bits": 0.9882512447168936,
+    "CNN1D KKT 3-3-8": 0.9881724609929445
   },
   "best_linear_per_input": {
     "v1 nativa": "Log\u00edstica",
     "v1 normalizada sobre 100 an\u00e9is": "Log\u00edstica"
   },
   "nonlinear_gain_sp_pp": {
-    "v1 nativa": -0.1284476273551105,
-    "v1 normalizada sobre 100 an\u00e9is": -0.23218439099677024
+    "v1 nativa": -0.13365363542194864,
+    "v1 normalizada sobre 100 an\u00e9is": -0.23739039906360837
   },
-  "quantization_retention_sp_pp": -0.0026334095951541237,
+  "quantization_retention_sp_pp": -0.002576947171073485,
   "paired_detector_minus_cnn_fp32_pp": {
     "Fisher | v1 nativa": {
-      "mean": -0.17094107846876705,
-      "se": 0.03323459626734195
+      "mean": -0.1657350704019156,
+      "se": 0.03753769435456692
     },
     "Fisher | v1 normalizada sobre 100 an\u00e9is": {
-      "mean": -0.0075934178833247925,
-      "se": 0.023747131151383178
+      "mean": -0.0023874098164733404,
+      "se": 0.026688557870320616
     },
     "Log\u00edstica | v1 nativa": {
-      "mean": 0.12844762735511273,
-      "se": 0.039149767464100343
+      "mean": 0.13365363542196418,
+      "se": 0.043400386252873395
     },
     "Log\u00edstica | v1 normalizada sobre 100 an\u00e9is": {
-      "mean": 0.23218439099676802,
-      "se": 0.025892996002241115
+      "mean": 0.23739039906361947,
+      "se": 0.030052224904156027
     },
     "QDA | v1 nativa": {
-      "mean": -0.7802768799917237,
-      "se": 0.038666957852382014
+      "mean": -0.7750708719248722,
+      "se": 0.043017208510861785
     },
     "QDA | v1 normalizada sobre 100 an\u00e9is": {
-      "mean": -0.9489965441754445,
-      "se": 0.05065593951831894
+      "mean": -0.943790536108593,
+      "se": 0.054051360739251104
     }
   },
   "fisher_sigma0_over_sigma1": {

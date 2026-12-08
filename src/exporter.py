@@ -13,7 +13,7 @@ from sklearn.metrics import roc_curve
 import tensorflow as tf
 import tf_keras as keras
 
-from src.hardware import VU13P_LIMITS, compute_model_hardware_costs
+from src.hardware import VU13P_LIMITS, compute_model_hardware_costs, get_cost_model
 from src.metrics import CONFIG_VERSOES
 from src.models import build_compact_qcnn1d
 
@@ -192,6 +192,7 @@ class ArtifactExporter:
                 act_bits=a_bits,
                 input_dim=in_dim,
                 input_bits=input_bits or 8,
+                cost_model=get_cost_model(version=self.version),
             )
             breakdown = hw_kkt.get("breakdown", [])
 
@@ -210,7 +211,12 @@ class ArtifactExporter:
                 input_bits=input_bits,
             )
             hw_fp32 = compute_model_hardware_costs(
-                qmodel_8b, weights_bits=w_8b, act_bits=a_8b, input_dim=in_dim, input_bits=input_bits or 8
+                qmodel_8b,
+                weights_bits=w_8b,
+                act_bits=a_8b,
+                input_dim=in_dim,
+                input_bits=input_bits or 8,
+                cost_model=get_cost_model(version=self.version),
             )
 
         # 1. Layer Breakdown CSV (metadata/vu13p_qtools_layer_breakdown.csv)

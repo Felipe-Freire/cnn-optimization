@@ -962,10 +962,17 @@ def plot_sp_constrained_optimization_panels(
         b_steps = grouped_steps.get((w1_s, w2_s, w3_fix), {}).get("steps", [])
         t_suffix = f" [t={','.join(str(s) for s in b_steps)}]" if b_steps else ""
         ax_r.scatter(best_lut_k, best_sp_pct, s=230, marker="*", color="#ff7f00", edgecolor="black", lw=1.1, zorder=9)
+        has_higher_neighbor = any(
+            abs(float(c["resources"]["LUT"]) / 1000.0 - best_lut_k) < 0.12 * (x_max - x_min)
+            and float(c["sp_val"]) * 100.0 > best_sp_pct
+            and (int(c["w_bits"]["conv1d_1"]), int(c["w_bits"]["dense_1"]), int(c["w_bits"]["output_dense"])) != (8, 8, 8)
+            for c in candidates
+        )
+        ann_offset = (16, -24) if has_higher_neighbor else (14, 10)
         ax_r.annotate(
             f"Confirmada {w1_s}-{w2_s}-{w3_fix}{t_suffix}\n{best_lut_k:.1f}k LUT (−{red_pct:.0f}%)",
             (best_lut_k, best_sp_pct),
-            xytext=(14, 10), textcoords="offset points", fontsize=8.3, fontweight="bold", color="#b35300",
+            xytext=ann_offset, textcoords="offset points", fontsize=8.3, fontweight="bold", color="#b35300",
             bbox=dict(boxstyle="round,pad=0.25", fc="#fff8eb", ec="#ff7f00", lw=1.0),
             arrowprops=dict(arrowstyle="->", color="#ff7f00", lw=1.2),
             zorder=9,
@@ -973,7 +980,7 @@ def plot_sp_constrained_optimization_panels(
 
     # Optional PES uncertainty scale bar (coupling Otimização <-> PES)
     if pes_sigma_sp_pp is not None and pes_sigma_sp_pp > 0:
-        bar_x = cap_lut_eff / 1000.0 - 5.8
+        bar_x = cap_lut_eff / 1000.0 - 9.2
         if bar_x < x_min + (x_max - x_min) * 0.15:
             bar_x = x_min + (x_max - x_min) * 0.28
         bar_y = y_min + max(pes_sigma_sp_pp + 0.02, (sp_target_pct - y_min) * 0.45)

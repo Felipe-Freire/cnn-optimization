@@ -118,7 +118,7 @@ def generate_multi_ieta_summary_figure(regions: List[Dict[str, Any]], save_path:
     ax_r.set_xticklabels([f"ieta={e}" for e in etas], fontweight="bold")
     ax_r.set_ylabel("Consumo Calibrado na VU13P [kLUT]", fontweight="bold")
     ax_r.set_title("Compressão de Hardware KKT por Região (Teto 2% VU13P)", fontweight="bold")
-    ax_r.set_ylim(0, max(max(lut_8b), max(lut_kkt)) * 1.24)
+    ax_r.set_ylim(0, max(max(lut_8b), max(lut_kkt)) * 1.36)
     ax_r.grid(True, linestyle=":", alpha=0.5, axis="y")
     ax_r.legend(loc="upper right", fontsize=8.2, framealpha=0.92)
 

@@ -71,6 +71,22 @@ VU13P_LIMITS: Dict[str, float] = {
 
 RAMB18_BITS = 18 * 1024
 CALIBRATION_PATH = Path(__file__).resolve().parent / "calibration" / "vu13p_hls4ml_synthesis.json"
+CALIBRATION_V1_PATH = Path(__file__).resolve().parent / "calibration" / "vu13p_v1_hls4ml_synthesis.json"
+
+
+def calibration_path_for_version(version: Optional[int] = None) -> Path:
+    """Returns the synthesis calibration JSON matching a Ringer topology version.
+
+    Respects the ``RINGER_CALIBRATION_PATH`` environment variable if set. Otherwise selects the
+    dedicated ``v1`` (50 rings, PF=50) calibration when ``version == 1`` and the file exists,
+    defaulting to the ``v2`` (25 rings, PF=25) calibration for backward compatibility.
+    """
+    override = os.environ.get("RINGER_CALIBRATION_PATH")
+    if override:
+        return Path(override)
+    if version == 1 and CALIBRATION_V1_PATH.is_file():
+        return CALIBRATION_V1_PATH
+    return CALIBRATION_PATH
 
 
 def get_vu13p_budget(
@@ -207,6 +223,7 @@ class CostModel:
     dsp_min_bits: int = 10
     dsp_min_csd: int = 3
     calibration: List[Dict[str, Any]] = field(default_factory=list)
+    calibration_file: Optional[str] = None
 
     MAX_LEVERAGE = 0.9
 
@@ -296,7 +313,8 @@ class CostModel:
 
         c_lut, c_ff = solve(fit)
         model = cls(float(c_lut[0]), float(c_lut[1]), float(c_ff[0]), float(c_ff[1]), float(c_ff[2]),
-                    dsp_min_bits=dsp_min_bits, dsp_min_csd=dsp_min_csd)
+                    dsp_min_bits=dsp_min_bits, dsp_min_csd=dsp_min_csd,
+                    calibration_file=Path(path).name)
         def leverages(x):
             return np.diag(x @ np.linalg.pinv(x.T @ x) @ x.T)
 
@@ -330,9 +348,18 @@ class CostModel:
         return out
 
 
-@lru_cache(maxsize=1)
-def get_cost_model() -> CostModel:
-    return CostModel.from_calibration(CALIBRATION_PATH)
+@lru_cache(maxsize=8)
+def _load_cost_model(resolved_path: str) -> CostModel:
+    return CostModel.from_calibration(Path(resolved_path))
+
+
+def get_cost_model(
+    version: Optional[int] = None,
+    path: Optional[Union[str, Path]] = None,
+) -> CostModel:
+    """Returns the cached calibrated CostModel for ``path`` or ``version`` (default: ``v2``)."""
+    cal_path = Path(path) if path is not None else calibration_path_for_version(version)
+    return _load_cost_model(str(cal_path.resolve()))
 
 
 def _followed_by_relu(model: tf.keras.Model, layer) -> bool:
@@ -847,6 +874,7 @@ def compute_model_hardware_costs(
     reuse_factor: Union[int, Dict[str, int]] = 1,
     clock_mhz: float = 250.0,
     input_bits: int = 8,
+    cost_model: Optional[CostModel] = None,
 ) -> Dict[str, Any]:
     """Compute theoretical hardware costs, Virtex UltraScale+ VU13P resources, and QTools metrics.
 
@@ -903,7 +931,7 @@ def compute_model_hardware_costs(
     total_bops = 0
     total_weight_bits = 0
     layer_breakdown = []
-    calibrated = calibrated_resources(model, weights_bits, act_bits, input_bits)
+    calibrated = calibrated_resources(model, weights_bits, act_bits, input_bits, cost_model=cost_model)
 
     for layer in model.layers:
         layer_cls = layer.__class__.__name__

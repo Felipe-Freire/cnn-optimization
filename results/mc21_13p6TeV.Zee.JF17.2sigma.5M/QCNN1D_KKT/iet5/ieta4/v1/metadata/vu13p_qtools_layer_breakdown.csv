@@ -1,4 +1,4 @@
 iet,ieta,version,layer_name,layer_type,units,params,macs,kkt_continuous_bits,w_bits,a_in_bits,mult_bits,acc_bits,acc_int_bits,ap_fixed_weight,ap_fixed_acc,bops,vu13p_DSP,vu13p_LUT,vu13p_LUT_adder_tree_rf1,vu13p_FF,vu13p_FF_line_buffer,vu13p_BRAM_bits,energy_pj,latency_cycles,latency_ns
-5,4,v1,conv1d_1,QConv1D,8,32,1200,3.1789,3,8,11,13,3,"ap_fixed<3, 1>","ap_fixed<13, 3>",28800,0.0,9863.78,0.0,1730.31,0.0,0.0,159.93,4,16.0
-5,4,v1,dense_1,QDense,8,1608,1600,3.9907,4,8,12,20,11,"ap_fixed<4, 1>","ap_fixed<20, 11>",51200,0.0,8844.84,0.0,3493.19,0.0,0.0,287.97,10,40.0
-5,4,v1,output_dense,QDense,1,9,8,7.0,8,8,16,20,8,"ap_fixed<8, 2>","ap_fixed<20, 8>",512,0.0,162.17,0.0,65.31,0.0,0.0,3.94,5,20.0
+5,4,v1,conv1d_1,QConv1D,8,32,1200,3.1879,3,8,11,13,3,"ap_fixed<3, 1>","ap_fixed<13, 3>",28800,0.0,12244.18,0.0,2169.65,0.0,0.0,159.93,4,16.0
+5,4,v1,dense_1,QDense,8,1608,1600,4.0,4,8,12,20,11,"ap_fixed<4, 1>","ap_fixed<20, 11>",51200,0.0,9712.59,0.0,4380.13,0.0,0.0,287.97,10,40.0
+5,4,v1,output_dense,QDense,1,9,8,7.0,8,8,16,20,8,"ap_fixed<8, 2>","ap_fixed<20, 8>",512,0.0,177.25,0.0,81.89,0.0,0.0,3.94,5,20.0
